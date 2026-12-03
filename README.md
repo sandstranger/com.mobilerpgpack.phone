@@ -14,6 +14,16 @@ This repository contains a collection of unofficial Android ports for the follow
 - **Vanilla-Conquer** ([TheAssemblyArmada](https://github.com/TheAssemblyArmada/Vanilla-Conquer))
 - **Classic-RBDOOM-3-BFG** ([MadDeCoDeR](https://github.com/MadDeCoDeR/Classic-RBDOOM-3-BFG))
 
+End of FOSS Development and Support
+
+I have officially ended my involvement in FOSS development and support. I have no plans to undertake any further work in the FOSS ecosystem.
+
+This decision is the result of severe burnout caused by the immense workload involved in developing and maintaining 13 different engines for Android plaftorm, with no financial compensation and virtually no meaningful assistance from the community. The situation was further worsened by rude and hostile behavior, insults, and trolling from users, despite the amount of work and effort involved.
+
+To be clear, my previous announcement was about taking a temporary break. This time, the decision is fundamentally different.
+
+My involvement in the mobile FOSS ecosystem is over permanently. I will not be returning to mobile FOSS development or support, and this decision is final.
+
 ---
 
 > **  Global Architecture Note: SDL3 Migration**
