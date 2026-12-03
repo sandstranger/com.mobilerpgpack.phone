@@ -14,7 +14,7 @@ This repository contains a collection of unofficial Android ports for the follow
 - **Vanilla-Conquer** ([TheAssemblyArmada](https://github.com/TheAssemblyArmada/Vanilla-Conquer))
 - **Classic-RBDOOM-3-BFG** ([MadDeCoDeR](https://github.com/MadDeCoDeR/Classic-RBDOOM-3-BFG))
 
-End of FOSS Development and Support
+## End of FOSS Development and Support
 
 I have officially ended my involvement in FOSS development and support. I have no plans to undertake any further work in the FOSS ecosystem.
 
