@@ -58,6 +58,7 @@ class VanillaConquerEngineInfo :
     private external fun setOnScreenControlsState (onscreenControlsActive : Boolean)
     private external fun setMouseSensitivity (mouseSensitivity : Int)
     private external fun setControllerPointerSpeed (controllerPointerSpeed : Int)
+    private external fun setMapZoom (mapZoom : Float)
 
     override fun initialize(activity: ComponentActivity) {
         super.initialize(activity)
@@ -80,6 +81,7 @@ class VanillaConquerEngineInfo :
             setOnScreenControlsState(!preferencesStorage.hideScreenControls.value!!)
             setMouseSensitivity(vanillaConquerMouseSensitivity.value!!)
             setControllerPointerSpeed(vanillaConquerControllerPointerSpeed.value!!)
+            setMapZoom(vanillaConquerMapZoom.value!!)
         }
     }
 }

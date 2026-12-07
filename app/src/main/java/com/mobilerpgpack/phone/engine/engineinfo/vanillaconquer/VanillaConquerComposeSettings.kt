@@ -74,6 +74,13 @@ class VanillaConquerComposeSettings : IEngineUIController {
             EditTextPreferenceItem(stringResource(R.string.controller_pointer_speed), vanillaConquerControllerPointerSpeed){
                 setIntValue(vanillaConquerControllerPointerSpeedPrefsKey, it.coerceAtLeast(1))
             }
+
+            DrawHorizontalDivider()
+
+            EditTextPreferenceItem(stringResource(R.string.vanilla_conquer_map_zoom), vanillaConquerMapZoom){
+                setFloatValue(vanillaConquerMapZoomPrefsKey, it.coerceIn(
+                    VanillaConquerPreferencesStorage.MIN_MAP_ZOOM, VanillaConquerPreferencesStorage.MAX_MAP_ZOOM))
+            }
         }
     }
 }
