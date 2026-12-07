@@ -340,15 +340,20 @@ abstract class ScreenController : IScreenController {
                                 remember(view.viewState) { view.viewState }.apply {
                                     val sizePercent = sizePercent.getComposableValue()
                                     val offsetXPercent = offsetXPercent.getComposableValue()
-                                    val renderOffsetX by remember (offsetXPercent, screenWidthPx) {
-                                        mutableFloatStateOf(offsetXPercent * screenWidthPx) }
                                     val offsetYPercent = offsetYPercent.getComposableValue()
                                     val isDeleted = isDeleted.getComposableValue()
                                     val viewRenderRule = viewRenderRule.observeAsState().value
                                     val showInQuickPanel = showInQuickPanel.getComposableValue()
 
-                                    val renderOffsetY by remember (offsetYPercent, screenHeightPx) {
-                                        mutableFloatStateOf(offsetYPercent * screenHeightPx) }
+                                    // Always drawn inside the screen, whatever was saved: a layout made on a screen
+                                    // of another size or aspect (or before the safe area padding) stays on this one.
+                                    // The view's drawn size is at least the touch target minimumInteractiveComponentSize
+                                    // gives it.
+                                    val viewSizePx = maxOf(sizePercent * screenWidthPx, MIN_TOUCH_TARGET_DP * density)
+                                    val maxOffset = Offset((screenWidthPx - viewSizePx).coerceAtLeast(0f),
+                                        (screenHeightPx - viewSizePx).coerceAtLeast(0f))
+                                    val renderOffsetX = (offsetXPercent * screenWidthPx).coerceIn(0f, maxOffset.x)
+                                    val renderOffsetY = (offsetYPercent * screenHeightPx).coerceIn(0f, maxOffset.y)
 
                                     val renderView by remember(
                                         isDeleted,
@@ -366,6 +371,7 @@ abstract class ScreenController : IScreenController {
                                         DrawView(
                                             viewToDraw = view,
                                             offset = Offset(renderOffsetX, renderOffsetY),
+                                            maxOffset = maxOffset,
                                             sizeDp = getViewSize(sizePercent),
                                             isEditMode = isEditMode,
                                             isSelected = (selectedButtonId == id),
@@ -459,6 +465,7 @@ abstract class ScreenController : IScreenController {
     private fun DrawView(
         viewToDraw: IScreenControlsView,
         offset: Offset,
+        maxOffset: Offset,
         sizeDp: Dp,
         isEditMode: Boolean,
         inGame: Boolean,
@@ -474,6 +481,7 @@ abstract class ScreenController : IScreenController {
         // read by the touch handlers, which live on while these change (a handler keyed on the selection too ended a
         // drag that selected the view: it moved only from a second touch)
         val currentOffset by rememberUpdatedState(offset)
+        val currentMaxOffset by rememberUpdatedState(maxOffset)
         val currentIsSelected by rememberUpdatedState(isSelected)
         val currentOnClick by rememberUpdatedState(onClick)
         val currentOnDragEnd by rememberUpdatedState(onDragEnd)
@@ -515,7 +523,10 @@ abstract class ScreenController : IScreenController {
                             }
                         },
                         onDrag = { _, dragAmount ->
-                            dragPosition = (dragPosition ?: currentOffset) + dragAmount
+                            // not dragged past the screen's edges
+                            val moved = (dragPosition ?: currentOffset) + dragAmount
+                            dragPosition = Offset(moved.x.coerceIn(0f, currentMaxOffset.x),
+                                moved.y.coerceIn(0f, currentMaxOffset.y))
                         },
                         onDragEnd = { endDrag() },
                         onDragCancel = { endDrag() }
@@ -911,6 +922,9 @@ abstract class ScreenController : IScreenController {
         private const val MIN_VIEW_ALPHA : Float = 0f
 
         private const val MAX_VIEW_ALPHA : Float = 1.0f
+
+        // minimumInteractiveComponentSize's default touch target (dp)
+        private const val MIN_TOUCH_TARGET_DP : Float = 48f
 
         private val selectedViewBackgroundColor = Color.Red.copy(0.5f)
 

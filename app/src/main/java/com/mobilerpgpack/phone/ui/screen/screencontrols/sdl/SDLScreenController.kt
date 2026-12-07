@@ -23,8 +23,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import androidx.lifecycle.MutableLiveData
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineInfo
@@ -73,17 +71,16 @@ abstract class SDLScreenController : ScreenController(), KoinComponent {
         var areaWidth by remember { mutableIntStateOf(0) }
         var areaHeight by remember { mutableIntStateOf(0) }
 
-        // The controls from the overlay's corner, as big as it. They were forced to the decor's size inside the touch
-        // box, narrower with a game of another aspect (a 4:3 game on a 20:9 screen): Compose centres a child bigger
-        // than its constraints, so they were shifted left by half the difference from where the editor shows them,
-        // the left ones off the screen. And padded to the safe area once more (safeDrawingPadding: the decor view
-        // already is), with the decor's full size: shifted by the insets of the other side.
+        // The controls as big as the overlay, over all of it. The touch box is narrower or lower with a resolution of
+        // another aspect, and the overlay's root (fixed constraints) centres it on the screen; the controls, bigger
+        // than the box, are centred in it by Compose the same way and so land back on the overlay's corner. Placed
+        // from the box' corner instead, they were shifted by half the difference, the right ones off the screen
+        // (only with a changed resolution: at the screen's own the box is the whole overlay).
         val contentModifier = Modifier.layout { measurable, constraints ->
             val width = areaWidth.takeIf { it > 0 } ?: constraints.maxWidth
             val height = areaHeight.takeIf { it > 0 } ?: constraints.maxHeight
             val placeable = measurable.measure(Constraints.fixed(width, height))
-            // within the constraints, the rest out to the right and bottom: never centred
-            layout(constraints.constrainWidth(width), constraints.constrainHeight(height)) { placeable.place(0, 0) }
+            layout(width, height) { placeable.place(0, 0) }
         }
 
         if (!inGame){
