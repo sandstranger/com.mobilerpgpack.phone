@@ -66,9 +66,11 @@ abstract sealed class ModsModel : KoinComponent {
         if (inputString.isNotEmpty()) {
             try {
                 Json.decodeFromString<ModsModel>(inputString).let {
-                    this.enableModsSupport.value = it.enableModsSupport.value
-                    this.enableModsAutoUpdateInFolder.value = it.enableModsAutoUpdateInFolder.value
-                    this.pathToModsFolder.value = it.pathToModsFolder.value
+                    // only what the file has: a field it lacks (an older or hand-made file) was copied as null, and
+                    // the next game start threw on it (modsCanBeUsed)
+                    it.enableModsSupport.value?.let { value -> this.enableModsSupport.value = value }
+                    it.enableModsAutoUpdateInFolder.value?.let { value -> this.enableModsAutoUpdateInFolder.value = value }
+                    it.pathToModsFolder.value?.let { value -> this.pathToModsFolder.value = value }
                     val modsCollection = it.modsCollection.sourceList.filter { mod ->
                         mod.pathToMod.value!!.isNotEmpty() && File(mod.pathToMod.value!!).exists()
                     }.map { mod -> mod.pathToMod.value!! }
@@ -103,9 +105,15 @@ abstract sealed class ModsModel : KoinComponent {
     protected companion object {
         inline fun <reified T> load(jsonFileName: String): T where T : ModsModel {
             val jsonFile : File = get(File::class.java, parameters = { parametersOf(jsonFileName) })
-            val model = if (jsonFile.exists())
-                Json.decodeFromString<T>(jsonFile.readText()) else
-                T::class.java.getDeclaredConstructor().newInstance()
+            // a file that cannot be read back (cut short, or from an older layout) made every start of the app crash
+            // here: the mods are set up afresh instead
+            val model = (if (jsonFile.exists()) {
+                try {
+                    Json.decodeFromString<T>(jsonFile.readText())
+                } catch (_: Exception) {
+                    null
+                }
+            } else null) ?: T::class.java.getDeclaredConstructor().newInstance()
             return model.apply {
                 initialize()
             }
@@ -113,6 +121,8 @@ abstract sealed class ModsModel : KoinComponent {
     }
 }
 
+// The values themselves, not their LiveData: those are published to the main thread later when set on another one
+// (the model is a lazy Koin single), and their !! threw at a game start right after
 val ModsModel.modsCanBeUsed
-    get() = enableModsSupport.liveData.value!! && modsCount > 0 &&
-            this.mods.any { mod -> !mod.pathToMod.liveData.value.isNullOrEmpty() && File(mod.pathToMod.liveData.value!!).exists() }
+    get() = enableModsSupport.value == true && modsCount > 0 &&
+            this.mods.any { mod -> mod.pathToMod.value.let { !it.isNullOrEmpty() && File(it).exists() } }

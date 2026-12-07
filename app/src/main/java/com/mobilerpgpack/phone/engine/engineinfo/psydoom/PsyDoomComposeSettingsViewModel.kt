@@ -327,16 +327,21 @@ class PsyDoomComposeSettingsViewModel : IniViewModel() {
         get() = allowTurningCancellationAsLiveData.value!!
         set(value) = gameIniFile.setValueAsInt("AllowTurningCancellation", value)
 
+    // a value in the ini that is none of the enum's (edited by hand, another PsyDoom version) is PsyDoom's
+    // default for it, not a NullPointerException in the settings screen
     var allowMovementCancellation: PsyDoomComposeSettings.GameEnum
-        get() = PsyDoomComposeSettings.GameEnum.fromValue(allowMovementCancellationAsLiveData.value!!)!!
+        get() = PsyDoomComposeSettings.GameEnum.fromValue(allowMovementCancellationAsLiveData.value!!)
+            ?: PsyDoomComposeSettings.GameEnum.Auto
         set(value) = gameIniFile.setValue("AllowMovementCancellation", value.value)
 
     var useFinalDoomPlayerMovement: PsyDoomComposeSettings.GameEnum
-        get() = PsyDoomComposeSettings.GameEnum.fromValue(useFinalDoomPlayerMovementAsLiveData.value!!)!!
+        get() = PsyDoomComposeSettings.GameEnum.fromValue(useFinalDoomPlayerMovementAsLiveData.value!!)
+            ?: PsyDoomComposeSettings.GameEnum.Auto
         set(value) = gameIniFile.setValue("UseFinalDoomPlayerMovement", value.value)
 
     var usePalTimings: PsyDoomComposeSettings.TickMode
-        get() = PsyDoomComposeSettings.TickMode.fromValue(usePalTimingsAsLiveData.value!!)!!
+        get() = PsyDoomComposeSettings.TickMode.fromValue(usePalTimingsAsLiveData.value!!)
+            ?: PsyDoomComposeSettings.TickMode.Auto
         set(value) = gameIniFile.setValue("UsePalTimings", value.value)
 
     var fixSoundPropagation: Boolean
@@ -396,7 +401,8 @@ class PsyDoomComposeSettingsViewModel : IniViewModel() {
         set(value) = multiPlayerIniFile.setValueAsInt("DmExitDisabled", value)
 
     var coopPreserveAmmoFactor: PsyDoomComposeSettings.RespawnAmmoEnum
-        get() = PsyDoomComposeSettings.RespawnAmmoEnum.fromValue(coopPreserveAmmoFactorAsLiveData.value!!)!!
+        get() = PsyDoomComposeSettings.RespawnAmmoEnum.fromValue(coopPreserveAmmoFactorAsLiveData.value!!)
+            ?: PsyDoomComposeSettings.RespawnAmmoEnum.HALF
         set(value) = multiPlayerIniFile.setValue("CoopPreserveAmmoFactor", value.value)
 
     var dmFragLimit: Int

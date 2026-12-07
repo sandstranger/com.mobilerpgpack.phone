@@ -11,7 +11,7 @@ class NLLB200Translator (private val modelFile: String, private val spmFile: Str
         sentences : List<String>,
         sourceLocale: String,
         targetLocale: String
-    ): String
+    ): String?
 
     private external fun releaseFromJni()
 
@@ -24,7 +24,7 @@ class NLLB200Translator (private val modelFile: String, private val spmFile: Str
     override suspend fun translate(
         text: String, sourceLocale: String,
         targetLocale: String
-    ): String {
+    ): String? {
         synchronized(lockObject) {
             if (text.isEmpty()){
                 return text

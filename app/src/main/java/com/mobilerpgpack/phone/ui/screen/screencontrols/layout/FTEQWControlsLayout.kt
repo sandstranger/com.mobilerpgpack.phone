@@ -3,6 +3,8 @@ package com.mobilerpgpack.phone.ui.screen.screencontrols.layout
 import android.view.KeyEvent
 import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.EngineTypes
+import com.mobilerpgpack.phone.engine.engineinfo.fteqw.FTEQWGames
+import com.mobilerpgpack.phone.engine.engineinfo.fteqw.Quake2Games
 import com.mobilerpgpack.phone.ui.screen.EnableEditModeButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.ControlsType
 import com.mobilerpgpack.phone.ui.screen.screencontrols.IScreenControlsView
@@ -475,17 +477,6 @@ val fteQWOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
         sdlKeyEvent = KeyEvent.KEYCODE_F11,
         controlsType = ControlsType.OnScreenStick
     ),
-    SDL3ImageButton(
-        "autorun",
-        EngineTypes.FTEQW,
-        offsetXPercent = 0.60f,
-        offsetYPercent = 0.89f,
-        sizePercent = 0.055f,
-        sdlKeyEvent = KeyEvent.KEYCODE_SHIFT_LEFT,
-        buttonResId = R.drawable.run,
-        useToggle = true,
-        controlsType = ControlsType.OnScreenStick
-    ),
     ShowSDLKeyboardButton(
         KeyboardType.SDL3Keyboard,
         EngineTypes.FTEQW,
@@ -503,3 +494,50 @@ val fteQWOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
         buttonResId = R.drawable.toggles,
         controlsType = ControlsType.OnScreenStick
     ))
+
+// The games FTEQW runs, as the on-screen controls tell them apart: one layout for all of them (what they share - moving,
+// looking, attack, jump, crouch, use, weapons, menu, quick save and load - keeps one place, the engine's binds per game
+// (fteqw common/cmd.c) give its keys the same meaning in each), each game shown the buttons it has a use for.
+enum class FTEQWControlsGame {
+    Quake, Quake2, Quake3, Hexen2, CustomGame;
+
+    companion object {
+        fun from(game: FTEQWGames, quake2Game: Quake2Games) = when (game) {
+            FTEQWGames.Quake -> Quake
+            FTEQWGames.Quake2 -> Quake2
+            FTEQWGames.Hexen2 -> Hexen2
+            FTEQWGames.CustomGame -> CustomGame
+        }
+    }
+}
+
+private val fteQWQuake2Games = setOf(FTEQWControlsGame.Quake2)
+private val fteQWInventoryGames = fteQWQuake2Games + setOf(FTEQWControlsGame.Hexen2, FTEQWControlsGame.CustomGame)
+
+// the buttons only some games use (by view id); a button not here is for every game
+private val fteQWButtonsGames : Map<String, Set<FTEQWControlsGame>> = mapOf(
+    // swimming up and down: Q/Z (quake 3 has no binds of them)
+    "swim_up" to fteQWInventoryGames + FTEQWControlsGame.Quake,
+    "swim_down" to fteQWInventoryGames + FTEQWControlsGame.Quake,
+    // quake has no crouch
+    "crouch" to fteQWInventoryGames + FTEQWControlsGame.Quake3,
+    // an inventory: quake 2's, hexen 2's
+    "inventory" to fteQWInventoryGames,
+    "previous_item" to fteQWInventoryGames,
+    "next_item" to fteQWInventoryGames,
+    "drop_item" to fteQWQuake2Games + setOf(FTEQWControlsGame.Hexen2, FTEQWControlsGame.CustomGame),
+    "help_objectives" to fteQWQuake2Games + setOf(FTEQWControlsGame.Hexen2, FTEQWControlsGame.CustomGame),
+    // hexen 2's own
+    "info_frag" to setOf(FTEQWControlsGame.Hexen2),
+    "torch" to setOf(FTEQWControlsGame.Hexen2),
+    "qrtz_flask" to setOf(FTEQWControlsGame.Hexen2),
+    "mystic_urn" to setOf(FTEQWControlsGame.Hexen2),
+    "krater" to setOf(FTEQWControlsGame.Hexen2),
+    "chaos_devc" to setOf(FTEQWControlsGame.Hexen2),
+    "tome_power" to setOf(FTEQWControlsGame.Hexen2),
+    "lift_item" to setOf(FTEQWControlsGame.Hexen2),
+    "quake3_zoom" to setOf(FTEQWControlsGame.Quake3),
+)
+
+fun isFTEQWViewForGame(view: IScreenControlsView, game: FTEQWControlsGame) =
+    fteQWButtonsGames[view.viewState.id]?.contains(game) ?: true

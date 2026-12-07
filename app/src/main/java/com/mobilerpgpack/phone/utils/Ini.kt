@@ -7,6 +7,7 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.parameter.parametersOf
 import java.io.File
+import java.io.IOException
 
 class Ini(pathToFile: String, removeSpacesBetweenSeparator: Boolean = false) : KoinComponent {
     private val iniFile : File by inject { parametersOf(pathToFile) }
@@ -134,7 +135,12 @@ class Ini(pathToFile: String, removeSpacesBetweenSeparator: Boolean = false) : K
         clear()
 
         if (iniFile.exists()) {
-            parseFile()
+            // unreadable (removed meanwhile, no access): the values are as if there were no file, no crash
+            try {
+                parseFile()
+            } catch (e: IOException) {
+                Log.e(TAG, "Could not read $iniFile: $e")
+            }
             refreshCachedValues()
         }
 
@@ -217,19 +223,23 @@ class Ini(pathToFile: String, removeSpacesBetweenSeparator: Boolean = false) : K
     private fun <T> writeChanges(key: String, value: T) {
         val (sectionName, entryKey) = splitFullKey(key)
         val stringValue = value.toString()
+        val root = sections.getOrPut(ROOT_SECTION) { linkedMapOf() }
 
-        if (sectionName != null) {
+        // a root key with a dot in its name ("a.b = 1" outside any section) is read from the root (readString):
+        // written there too, not into a new [a] section beside it (which then shadowed it)
+        if (sectionName != null && (sections.containsKey(sectionName) || !root.containsKey(key))) {
             val section = sections.getOrPut(sectionName) { linkedMapOf() }
             section[entryKey] = stringValue
+        } else if (sectionName != null) {
+            root[key] = stringValue
         } else {
-            val root = sections.getOrPut(ROOT_SECTION) { linkedMapOf() }
             root[entryKey] = stringValue
         }
 
-        iniFile.parentFile?.mkdirs()
-        iniFile.bufferedWriter(Charsets.UTF_8).use { writer ->
-            writeSections(writer)
-        }
+        // The whole file at once, written beside it and then put in its place: a write cut short used to leave the
+        // engine half a config. A storage that cannot be written keeps the change in memory (writeTextSafely logs
+        // it) instead of crashing the settings screen.
+        iniFile.writeTextSafely(java.io.StringWriter().also { writeSections(it) }.toString())
     }
 
     private fun writeSections(writer: java.io.Writer) {
@@ -328,5 +338,6 @@ class Ini(pathToFile: String, removeSpacesBetweenSeparator: Boolean = false) : K
 
     private companion object {
         const val ROOT_SECTION = ""
+        const val TAG = "Ini"
     }
 }

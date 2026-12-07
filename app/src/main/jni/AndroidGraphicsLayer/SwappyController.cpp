@@ -26,7 +26,10 @@ using PFNEGLGETERRORPROC = EGLint (*)();
 
 static std::atomic<bool> swappyWasEnabled = false;
 static std::atomic<bool> g_swappyDestroyed = false;
-static std::mutex g_swappyMutex;
+// Never destroyed (made with new): exit() on another thread (the launcher's exitProcess on the UI thread) runs the
+// static destructors while the render thread still swaps a frame or two, and locking a destroyed mutex aborts
+// the process on bionic ("pthread_mutex_lock called on a destroyed mutex").
+static std::mutex &g_swappyMutex = *new std::mutex;
 
 // The launcher's frame pacing settings (initSwappyGL), kept for the Vulkan renderers (SwappyVk), with what
 // SwappyVk needs from Java: the VM to get the render thread's JNIEnv and the activity.

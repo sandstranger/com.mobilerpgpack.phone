@@ -1,38 +1,48 @@
 package com.mobilerpgpack.phone.utils.sharesprefs
 
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.mobilerpgpack.phone.main.KoinModulesProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.qualifier.named
 import org.koin.java.KoinJavaComponent.get
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.cancellation.CancellationException
 
+// The values live in LiveData, set on the main thread. The getters may be called from any thread (an engine's
+// storage, a lazy Koin single, is made by whichever thread asks for it first), the setters too.
 open class SharedPrefsRepository {
     val prefsWasLoaded get() = _prefsWasLoaded
 
     suspend fun loadAllEntriesAsync () = SharedPrefsRepository.loadAllEntriesAsync()
 
+    // Its LiveData made with the current value and fed by the string's on the main thread: observeForever only works
+    // there (it threw when a storage was made on another thread)
     fun <T : Enum<T>> getEnumValue(key: String, enumClass: Class<T>, defaultValue: T): MutableLiveData<T> {
-        val result = MutableLiveData<T>()
-        loadedEntries
-            .getOrPut(key) { buildSharedPrefsValue(key, defaultValue) }
-            .stringValue
-            .observeForever { stringValue ->
+        val source = loadedEntries.getOrPut(key) { buildSharedPrefsValue(key, defaultValue) }.stringValue
 
-                result.value = try {
-                    if (stringValue.isNotEmpty()) {
-                        java.lang.Enum.valueOf(enumClass, stringValue)
-                    } else {
-                        defaultValue
-                    }
-                } catch (_: Exception) {
-                    defaultValue
-                }
+        fun parse(stringValue: String?): T = try {
+            if (!stringValue.isNullOrEmpty()) {
+                java.lang.Enum.valueOf(enumClass, stringValue)
+            } else {
+                defaultValue
             }
+        } catch (_: Exception) {
+            defaultValue
+        }
 
+        val result = MutableLiveData(parse(source.value))
+        runOnMainThread {
+            source.observeForever { stringValue -> result.value = parse(stringValue) }
+        }
         return result
     }
 
@@ -79,15 +89,11 @@ open class SharedPrefsRepository {
 
     suspend fun setStringValueAsync(key: Key<String>, value: String) = setStringValueAsync(key.name, value)
 
-    suspend fun setStringValueAsync(key: String, value: String) {
-        loadedEntries.getOrPut(key) { buildSharedPrefsValue(key, value) }.apply {
+    suspend fun setStringValueAsync(key: String, value: String) =
+        update(key, { buildSharedPrefsValue(key, value) }) {
             prefsEntry.stringValue = value
             stringValue.value = value
-            withContext(Dispatchers.IO) {
-                dao.upsert(prefsEntry)
-            }
         }
-    }
 
     fun setIntValue(key: Key<Int>, value: Int) = setIntValue(key.name, value)
 
@@ -95,15 +101,11 @@ open class SharedPrefsRepository {
 
     suspend fun setIntValueAsync(key: Key<Int>, value: Int) = setIntValueAsync(key.name, value)
 
-    suspend fun setIntValueAsync(key: String, value: Int) {
-        loadedEntries.getOrPut(key) { buildSharedPrefsValue(key, value) }.apply {
+    suspend fun setIntValueAsync(key: String, value: Int) =
+        update(key, { buildSharedPrefsValue(key, value) }) {
             prefsEntry.intValue = value
             intValue.value = value
-            withContext(Dispatchers.IO) {
-                dao.upsert(prefsEntry)
-            }
         }
-    }
 
     fun setLongValue(key: Key<Long>, value: Long) = setLongValue(key.name, value)
 
@@ -111,15 +113,11 @@ open class SharedPrefsRepository {
 
     suspend fun setLongValueAsync(key: Key<Long>, value: Long) = setLongValueAsync(key.name, value)
 
-    suspend fun setLongValueAsync(key: String, value: Long) {
-        loadedEntries.getOrPut(key) { buildSharedPrefsValue(key, value) }.apply {
+    suspend fun setLongValueAsync(key: String, value: Long) =
+        update(key, { buildSharedPrefsValue(key, value) }) {
             prefsEntry.longValue = value
             longValue.value = value
-            withContext(Dispatchers.IO) {
-                dao.upsert(prefsEntry)
-            }
         }
-    }
 
     fun setBooleanValue(key: Key<Boolean>, value: Boolean) = setBooleanValue(key.name, value)
 
@@ -127,15 +125,11 @@ open class SharedPrefsRepository {
 
     suspend fun setBooleanValueAsync(key: Key<Boolean>, value: Boolean) = setBooleanValueAsync(key.name, value)
 
-    suspend fun setBooleanValueAsync(key: String, value: Boolean) {
-        loadedEntries.getOrPut(key) { buildSharedPrefsValue(key, value) }.apply {
+    suspend fun setBooleanValueAsync(key: String, value: Boolean) =
+        update(key, { buildSharedPrefsValue(key, value) }) {
             prefsEntry.booleanValue = value
             booleanValue.value = value
-            withContext(Dispatchers.IO) {
-                dao.upsert(prefsEntry)
-            }
         }
-    }
 
     fun setFloatValue(key: String, value: Float) = scope.launch { setFloatValueAsync(key, value) }
 
@@ -143,15 +137,11 @@ open class SharedPrefsRepository {
 
     suspend fun setFloatValueAsync(key: Key<Float>, value: Float) = setFloatValueAsync(key.name, value)
 
-    suspend fun setFloatValueAsync(key: String, value: Float) {
-        loadedEntries.getOrPut(key) { buildSharedPrefsValue(key, value) }.apply {
+    suspend fun setFloatValueAsync(key: String, value: Float) =
+        update(key, { buildSharedPrefsValue(key, value) }) {
             prefsEntry.floatValue = value
             floatValue.value = value
-            withContext(Dispatchers.IO) {
-                dao.upsert(prefsEntry)
-            }
         }
-    }
 
     fun setDoubleValue(key: Key<Double>, value: Double) = setDoubleValue(key.name, value)
 
@@ -159,15 +149,11 @@ open class SharedPrefsRepository {
 
     suspend fun setDoubleValueAsync(key: Key<Double>, value: Double) = setDoubleValueAsync(key.name, value)
 
-    suspend fun setDoubleValueAsync(key: String, value: Double) {
-        loadedEntries.getOrPut(key) { buildSharedPrefsValue(key, value) }.apply {
+    suspend fun setDoubleValueAsync(key: String, value: Double) =
+        update(key, { buildSharedPrefsValue(key, value) }) {
             prefsEntry.doubleValue = value
             doubleValue.value = value
-            withContext(Dispatchers.IO) {
-                dao.upsert(prefsEntry)
-            }
         }
-    }
 
     fun <T : Enum<T>> setEnumValue(key: String, value: T) = scope.launch { setEnumValueAsync(key, value) }
 
@@ -178,13 +164,15 @@ open class SharedPrefsRepository {
     suspend fun <T : Enum<T>> setEnumValueAsync(key: String, value: T) =
         setStringValueAsync(key, value.name)
 
+    // The LiveData are constructed with the entry's values: setValue throws off the main thread, and a getter there
+    // threw. They are changed, and the entry written, on the main thread only.
     private class SharedPrefsValue(var prefsEntry: SharedPrefsEntry) {
-        val floatValue = MutableLiveData(0f)
-        val stringValue = MutableLiveData("")
-        val intValue = MutableLiveData(0)
-        val booleanValue = MutableLiveData(false)
-        val longValue = MutableLiveData(0L)
-        val doubleValue = MutableLiveData(0.0)
+        val floatValue = MutableLiveData(prefsEntry.floatValue)
+        val stringValue = MutableLiveData(prefsEntry.stringValue)
+        val intValue = MutableLiveData(prefsEntry.intValue)
+        val booleanValue = MutableLiveData(prefsEntry.booleanValue)
+        val longValue = MutableLiveData(prefsEntry.longValue)
+        val doubleValue = MutableLiveData(prefsEntry.doubleValue)
 
         fun updateEntry(newPrefsEntry: SharedPrefsEntry) {
             prefsEntry = newPrefsEntry
@@ -200,79 +188,109 @@ open class SharedPrefsRepository {
     }
 
     private companion object {
+        private const val TAG = "SharedPrefs"
+
         private val scope : CoroutineScope = get(CoroutineScope::class.java,
             named(KoinModulesProvider.MAIN_THREAD_COROUTINE_KEY))
         private val dao: SharedPrefsDao = get(SharedPrefsDao::class.java)
-        private val loadedEntries = mutableMapOf<String, SharedPrefsValue>()
-        @Volatile
-        private var loadAllEntriesWasCalled = false
+        // read from any thread (the getters): concurrent, each entry added once (putIfAbsent)
+        private val loadedEntries = ConcurrentHashMap<String, SharedPrefsValue>()
+        // The writes go one at a time, in the order they were asked for, each with a copy of the entry as it was then.
+        // They ran in parallel on the IO pool with the entry object itself: two quick changes of one value (the
+        // editor's alpha and size buttons) could be written in the other order, and the older value came back at the
+        // next start.
+        private val dbScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        private val mainHandler = Handler(Looper.getMainLooper())
+        // Keys set before the saved values were loaded: the load does not put the saved (older) value back over
+        // them. Main thread only.
+        private val keysSetBeforeLoad = HashSet<String>()
+        private val loadAllEntriesWasCalled = AtomicBoolean(false)
         @Volatile
         private var _prefsWasLoaded = false
 
-        suspend fun loadAllEntriesAsync() {
-            if (!loadAllEntriesWasCalled) {
-                loadAllEntriesWasCalled = true
-                dao.getAllEntries().apply {
-                    withContext(Dispatchers.Main) {
-                        this@apply.forEach { entry ->
-                            if (!loadedEntries.containsKey(entry.key)) {
-                                loadedEntries[entry.key] = buildSharedPrefsValue(entry)
-                            } else {
-                                loadedEntries[entry.key]!!.updateEntry(entry)
-                            }
+        private fun runOnMainThread(action: () -> Unit) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                action()
+            } else {
+                mainHandler.post(action)
+            }
+        }
+
+        // The value is changed on the main thread (its LiveData; a setter called from another thread threw), and its
+        // write is queued from there, in order, and waited for, so a restart right after it keeps it.
+        private suspend fun update(key: String, create: () -> SharedPrefsValue, change: SharedPrefsValue.() -> Unit) {
+            val write = withContext(Dispatchers.Main.immediate) {
+                val value = loadedEntries.getOrPut(key, create)
+                value.change()
+                if (!_prefsWasLoaded) {
+                    keysSetBeforeLoad += key
+                }
+                val snapshot = value.prefsEntry.copy()
+                dbScope.launch {
+                    try {
+                        dao.upsert(snapshot)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) {
+                            throw e
                         }
-                        _prefsWasLoaded = true
+                        // a full storage: the value lives on until the next start, and the app does not crash
+                        Log.e(TAG, "Could not save $key: $e")
                     }
                 }
             }
+            write.join()
         }
 
-        private fun buildSharedPrefsValue(entry: SharedPrefsEntry): SharedPrefsValue {
-            entry.let {
-                return SharedPrefsValue(entry).apply {
-                    stringValue.value = it.stringValue
-                    floatValue.value = it.floatValue
-                    booleanValue.value = it.booleanValue
-                    doubleValue.value = it.doubleValue
-                    intValue.value = it.intValue
-                    longValue.value = it.longValue
+        // Loaded once (atomically: two calls could both load). If the database cannot be read, the app goes on with
+        // the defaults; before, it waited for the load forever.
+        suspend fun loadAllEntriesAsync() {
+            if (!loadAllEntriesWasCalled.compareAndSet(false, true)) {
+                return
+            }
+            val entries = try {
+                dao.getAllEntries()
+            } catch (e: Exception) {
+                if (e is CancellationException) {
+                    throw e
                 }
+                Log.e(TAG, "Could not load the preferences: $e")
+                emptyList()
+            }
+            withContext(Dispatchers.Main) {
+                entries.forEach { entry ->
+                    if (entry.key in keysSetBeforeLoad) {
+                        return@forEach
+                    }
+                    // Put if absent: a value made meanwhile by a getter on another thread used to be replaced in the
+                    // map, and the LiveData it had handed out was never updated again.
+                    loadedEntries.putIfAbsent(entry.key, buildSharedPrefsValue(entry))?.updateEntry(entry)
+                }
+                keysSetBeforeLoad.clear()
+                _prefsWasLoaded = true
             }
         }
+
+        private fun buildSharedPrefsValue(entry: SharedPrefsEntry) = SharedPrefsValue(entry)
 
         private fun buildSharedPrefsValue(key: String, value: String) =
-            SharedPrefsValue(SharedPrefsEntry(key, stringValue = value)).apply {
-                stringValue.value = value
-            }
+            SharedPrefsValue(SharedPrefsEntry(key, stringValue = value))
 
         private fun buildSharedPrefsValue(key: String, value: Int) =
-            SharedPrefsValue(SharedPrefsEntry(key, intValue = value)).apply {
-                intValue.value = value
-            }
+            SharedPrefsValue(SharedPrefsEntry(key, intValue = value))
 
         private fun buildSharedPrefsValue(key: String, value: Float) =
-            SharedPrefsValue(SharedPrefsEntry(key, floatValue = value)).apply {
-                floatValue.value = value
-            }
+            SharedPrefsValue(SharedPrefsEntry(key, floatValue = value))
 
         private fun buildSharedPrefsValue(key: String, value: Double) =
-            SharedPrefsValue(SharedPrefsEntry(key, doubleValue = value)).apply {
-                doubleValue.value = value
-            }
+            SharedPrefsValue(SharedPrefsEntry(key, doubleValue = value))
 
         private fun buildSharedPrefsValue(key: String, value: Long) =
-            SharedPrefsValue(SharedPrefsEntry(key, longValue = value)).apply {
-                longValue.value = value
-            }
+            SharedPrefsValue(SharedPrefsEntry(key, longValue = value))
 
         private fun buildSharedPrefsValue(key: String, value: Boolean) =
-            SharedPrefsValue(SharedPrefsEntry(key, booleanValue = value)).apply {
-                booleanValue.value = value
-            }
+            SharedPrefsValue(SharedPrefsEntry(key, booleanValue = value))
 
         private fun <T : Enum<T>> buildSharedPrefsValue(key: String, value: T) =
-            SharedPrefsValue(SharedPrefsEntry(key, stringValue = value.name)).apply {
-                stringValue.value = value.name
-            }
+            SharedPrefsValue(SharedPrefsEntry(key, stringValue = value.name))
     }
 }

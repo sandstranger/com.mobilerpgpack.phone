@@ -43,8 +43,9 @@ open class CommonDoomRpgComposeSettings :
         val translationManager : ITranslationManager = koinInject()
         val preferencesStorage : PreferencesStorage = koinInject()
         val translationModelEntries = retain { buildTranslationsDescription() }
-        var initialModelValue by rememberSaveable { mutableStateOf(translationModelEntries.first {
-            it.startsWith(preferencesStorage.translationModelType.value!!) }) }
+        // a saved model that is in the list no more (removed from the app) threw here: the first one is shown
+        var initialModelValue by rememberSaveable { mutableStateOf(translationModelEntries.firstOrNull {
+            it.startsWith(preferencesStorage.translationModelType.value!!) } ?: translationModelEntries.first()) }
         val isModelDownloaded by translationManager.isTranslationSupportedAsFlow().collectAsState(initial = true)
 
         LaunchedEffect(isModelDownloaded) {

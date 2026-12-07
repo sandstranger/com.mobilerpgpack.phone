@@ -12,7 +12,7 @@ class M2M100Translator(private val modelFile: String, private val spmFile: Strin
         sentences : List<String>,
         sourceLocale: String,
         targetLocale: String
-    ): String
+    ): String?
 
     private external fun releaseFromJni()
 
@@ -25,7 +25,7 @@ class M2M100Translator(private val modelFile: String, private val spmFile: Strin
     override suspend fun translate(
         text: String, sourceLocale: String,
         targetLocale: String
-    ): String {
+    ): String? {
         synchronized(lockObject) {
             if (text.isEmpty()){
                 return text

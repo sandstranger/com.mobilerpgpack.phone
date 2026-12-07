@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import org.koin.core.component.inject
@@ -57,7 +59,13 @@ private interface TranslationNativeBridge : Library {
 
 class TranslationManager : KoinComponent, ITranslationManager {
 
+    // set on the UI thread, read on the game's thread (the native callbacks) and the background ones
+    @Volatile
     private var _activeEngine: EngineTypes = EngineTypes.DefaultActiveEngine
+
+    // reloads one at a time: two at once (the engine and the model changed) cleared and filled the map together,
+    // and the one that ended last could leave another model's translations in it
+    private val reloadMutex = Mutex()
 
     @Volatile
     private var _translationModel : ITranslationModel = get (named(ACTIVE_TRANSLATION_MODEL_KEY))
@@ -94,6 +102,7 @@ class TranslationManager : KoinComponent, ITranslationManager {
 
     override val translationModel: ITranslationModel get() = _translationModel
 
+    @Volatile
     override var inGame = false
 
     override var activeEngine: EngineTypes
@@ -149,13 +158,22 @@ class TranslationManager : KoinComponent, ITranslationManager {
     private suspend fun isTranslationSupported() : Boolean =
         isModelDownloaded() && isTargetLocaleSupported() && targetLocale != SOURCE_LOCALE
 
+    // The engine's callback (Translator.cpp). One lookup: the translations reloaded (cleared) on another thread
+    // between a check and the read threw in it. "" when there is none: the text itself was returned and the
+    // native side kept it as its translation for the whole game.
+    // JNA's native copy of a returned String lives only while that String is strongly reachable (a weak map):
+    // a text no one else held could be collected, and its memory freed, before the native side copied it. The
+    // last one returned is kept (the engine copies it before it asks again).
     private fun getTranslation(input: ByteArray) : String {
-        val text = input.sanitizeUtf8BytesToString()
-        return if (isTranslated(text)) loadedTranslations[text]!!.value else text
+        val translation = loadedTranslations[input.sanitizeUtf8BytesToString()]?.value ?: ""
+        lastTranslationGiven = translation
+        return translation
     }
 
-    private fun getTranslation(text: String) =
-        if (isTranslated(text)) loadedTranslations[text]!!.value else text
+    @Volatile
+    private var lastTranslationGiven : String = ""
+
+    private fun getTranslation(text: String) = loadedTranslations[text]?.value ?: text
 
     private fun isTranslated(input: ByteArray) =
         loadedTranslations.containsKey(input.sanitizeUtf8BytesToString())
@@ -270,27 +288,29 @@ class TranslationManager : KoinComponent, ITranslationManager {
 
     private suspend fun loadSavedTranslations() {
         loadedTranslations.clear()
-        val entries = db.translationDao().getAllTranslations();
+        val entries = db.translationDao().getTranslations(targetLocale, activeEngine, activeTranslationType)
 
         entries.forEach {
-            if (it.lang == targetLocale && it.engine == activeEngine &&
-                activeTranslationType == it.translationModelType) {
-                loadedTranslations[it.key] = it
-            }
+            loadedTranslations[it.key] = it
         }
     }
 
-    private suspend fun reloadSavedTranslations() {
+    // the engine, language and model are read inside the lock: the reload that runs last loads the current ones
+    private suspend fun reloadSavedTranslations() = reloadMutex.withLock {
         activeTranslations.clear()
         activeTranslationsAwaitable.clear()
         loadSavedTranslations()
     }
 
+    // The new model first, the old one released on a background thread: its release waits for a translation still
+    // in it (the proxy frees the native translator under the lock a translation holds), which froze the settings
+    // screen for as long as that translation took when done on the UI thread.
     private fun changeTranslationModel (targetTranslationType : TranslationType){
         if (activeTranslationType != targetTranslationType) {
-            _translationModel.release()
+            val previousModel = _translationModel
             _translationModel = translationModels[targetTranslationType]!!
             scope.launch {
+                previousModel.release()
                 reloadSavedTranslations()
             }
         }

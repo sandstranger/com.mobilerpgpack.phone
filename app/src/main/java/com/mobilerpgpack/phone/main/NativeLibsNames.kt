@@ -129,7 +129,7 @@ fun buildFullLibraryName (libraryName : String ) = "lib${libraryName}.so"
 
 val fteQWNativePlugins = arrayOf("fteplug_openssl","fteplug_bullet", "fteplug_cod", "fteplug_ezhud",
     "fteplug_ffmpeg", "fteplug_models", "fteplug_ode",
-    "fteplug_qi", "fteplug_quake3")
+    "fteplug_qi")
 
 val bulletLibs = arrayOf("Bullet3Common", "LinearMath", "BulletCollision", "BulletDynamics",
     "BulletInverseDynamics", "BulletSoftBody")

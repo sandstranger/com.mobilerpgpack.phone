@@ -12,16 +12,23 @@ extern TranslationOptions create_translation_options();
 extern unique_ptr<Translator> create_translator (string model_path, bool multi_thread = true );
 extern vector<vector<string>> tokenize_sentences(SentencePieceProcessor *tokenizer,
                                                  const vector<string> *sentences);
-static unique_ptr<SentencePieceProcessor> sp = nullptr;
-static std::unique_ptr<ctranslate2::Translator> translator = nullptr;
+extern void append_sentence(string &out, string decoded, const string &prefix);
+extern bool load_model(unique_ptr<SentencePieceProcessor> &sp_out, const string &spm_path,
+                       unique_ptr<Translator> &translator_out, const string &model_path);
 
-string translate(string input,vector<string > *sentences, const string *target_locale) {
-    if (input.empty()){
-        return "";
-    }
+// (the java side calls in under its lock: one call at a time)
+// Never destroyed (references to objects made with new): a game quits with exit() (the launcher's exitProcess,
+// the engines' own), which runs the static destructors while a translation on a background thread may still
+// be inside translate_batch - the model, its worker thread pool and the tokenizers were destroyed under it.
+// release() still frees what they hold (reset).
+static unique_ptr<SentencePieceProcessor> &sp = *new unique_ptr<SentencePieceProcessor>();
+static std::unique_ptr<ctranslate2::Translator> &translator = *new std::unique_ptr<ctranslate2::Translator>();
 
-    if (!translator || !sp) {
-        return input;
+// Empty when not translated: no model, an error, nothing came out (the input was returned, and the app took it
+// for the translation and saved it)
+static string translate(const string &input, const vector<string> *sentences, const string *target_locale) {
+    if (input.empty() || !translator || !sp) {
+        return {};
     }
 
     try {
@@ -41,22 +48,14 @@ string translate(string input,vector<string > *sentences, const string *target_l
 
         std::string full_output;
         for (const auto& result : results) {
-            string decode;
-            sp->Decode(result.output(), &decode);
-            full_output += decode + " ";
+            string decoded;
+            sp->Decode(result.output(), &decoded);
+            append_sentence(full_output, decoded, "");
         }
-
-        if (!full_output.empty()) {
-            full_output.pop_back();
-        }
-
         return full_output;
     }
-    catch (const std::exception& e) {
-        return input;
-    }
     catch (...) {
-        return input;
+        return {};
     }
 }
 
@@ -73,34 +72,32 @@ Java_com_mobilerpgpack_ctranslate2proxy_Small100Translator_initializeFromJni
     if (translator!= nullptr) {
         return;
     }
-    sp = make_unique<SentencePieceProcessor>();
-    sp->Load(jstringToStdString(env, pathToSourceProcessor));
-    translator = create_translator(jstringToStdString(env, pathToTranslationModel), true);
+    load_model(sp, jstringToStdString(env, pathToSourceProcessor),
+               translator, jstringToStdString(env, pathToTranslationModel));
 }
 
+// null: not translated
 JNIEXPORT jstring JNICALL Java_com_mobilerpgpack_ctranslate2proxy_Small100Translator_translateFromJni
         (JNIEnv *env, jobject thisObject, jstring text, jobject sentences,
          jstring targetLocale) {
     if (translator == nullptr){
-        return  text;
+        return nullptr;
     }
 
     string textString = jstringToStdString(env,text);
     string targetLocaleString = jstringToStdString(env,targetLocale);
     auto native_sentences = toVectorString(env, sentences);
 
-    return toJString(env,translate(textString,&native_sentences, &targetLocaleString));
+    const string translated = translate(textString, &native_sentences, &targetLocaleString);
+    return translated.empty() ? nullptr : toJString(env, translated);
 }
 
 JNIEXPORT void JNICALL Java_com_mobilerpgpack_ctranslate2proxy_Small100Translator_releaseFromJni
         (JNIEnv *env, jobject thisObject) {
-    if (translator == nullptr){
-        return;
+    if (translator != nullptr) {
+        translator->detach_models();
     }
-    sp.reset();
-    translator->detach_models();
     translator.reset();
-    sp = nullptr;
-    translator = nullptr;
+    sp.reset();
 }
 }

@@ -26,10 +26,8 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
         return when (gameType) {
             FTEQWGames.Quake -> fteQWPrefsStorage.pathToQuake1ModsDir.value!!
             FTEQWGames.Quake2 -> fteQWPrefsStorage.pathToQuake2ModsDir.value!!
-            FTEQWGames.Quake3 -> fteQWPrefsStorage.pathToQuake3ModsDir.value!!
             FTEQWGames.Hexen2 -> fteQWPrefsStorage.pathToHexen2ModsDir.value!!
             FTEQWGames.CustomGame -> fteQWPrefsStorage.pathToCustomGameModsDir.value!!
-            FTEQWGames.HalfLife -> fteQWPrefsStorage.pathToHalfLifeModsDir.value!!
         }
     }
 
@@ -37,10 +35,8 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
         return when (gameType) {
             FTEQWGames.Quake -> fteQWPrefsStorage.pathToQuake1BaseDir.value!!
             FTEQWGames.Quake2 -> fteQWPrefsStorage.pathToQuake2BaseDir.value!!
-            FTEQWGames.Quake3 -> fteQWPrefsStorage.pathToQuake3BaseDir.value!!
             FTEQWGames.Hexen2 -> fteQWPrefsStorage.pathToHexen2BaseDir.value!!
             FTEQWGames.CustomGame -> fteQWPrefsStorage.pathToCustomGameBaseDir.value!!
-            FTEQWGames.HalfLife -> fteQWPrefsStorage.pathToHalfLifeBaseDir.value!!
         }
     }
 
@@ -48,10 +44,8 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
         return when (gameType) {
             FTEQWGames.Quake -> fteQWPrefsStorage.pathToQuake1Manifest.value!!
             FTEQWGames.Quake2 -> fteQWPrefsStorage.pathToQuake2Manifest.value!!
-            FTEQWGames.Quake3 -> fteQWPrefsStorage.pathToQuake3Manifest.value!!
             FTEQWGames.Hexen2 -> fteQWPrefsStorage.pathToHexen2Manifest.value!!
             FTEQWGames.CustomGame -> fteQWPrefsStorage.pathToCustomGameManifest.value!!
-            FTEQWGames.HalfLife -> fteQWPrefsStorage.pathToHalfLifeManifest.value!!
         }
     }
 
@@ -81,10 +75,8 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
         return when (gameType) {
             FTEQWGames.Quake -> fteQWPrefsStorage.pathToQuake1.value!!
             FTEQWGames.Quake2 -> fteQWPrefsStorage.pathToQuake2.value!!
-            FTEQWGames.Quake3 -> fteQWPrefsStorage.pathToQuake3.value!!
             FTEQWGames.Hexen2 -> fteQWPrefsStorage.pathToHexen2.value!!
             FTEQWGames.CustomGame -> fteQWPrefsStorage.pathToCustomGame.value!!
-            FTEQWGames.HalfLife -> fteQWPrefsStorage.pathToHalfLife.value!!
         }
     }
 
@@ -182,7 +174,9 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
 
             val pathToManifest = pathToManifest
 
-            if (pathToManifest.isNotEmpty() && pathToManifest.startsWith(pathToResource)) {
+            // the manifest switch turned off still ran the game from the manifest picked before
+            if (fteQWPrefsStorage.enableManifestSupport.value!! &&
+                pathToManifest.isNotEmpty() && pathToManifest.startsWith(pathToResource)) {
                 File(pathToManifest).also {
                     if (it.exists()){
                         this += MANIFEST_COMMAND

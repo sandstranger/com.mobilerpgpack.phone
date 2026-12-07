@@ -88,8 +88,10 @@ class PerfectDarkEngineInfo : SDL3EngineInfo
                 this += SKIP_INTROS_COMMAND
             }
 
+            // "+" made a new list that was dropped: --gl-version went without its value (the engine took the
+            // next argument for it, or tried the desktop GL contexts first)
             this += GL_VERSION_COMMAND
-            this + OPENGL_ES_3_0_VERSION
+            this += OPENGL_ES_3_0_VERSION
         }
     }
 

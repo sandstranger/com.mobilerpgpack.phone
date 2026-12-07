@@ -72,16 +72,23 @@ fun Context.startActivity(activityClazz : Class<*>, finishParentActivity : Boole
     }
 }
 
+// The close action runs on any close of the dialog (the button dismisses it too). It used to run on the button
+// only: closed by back or a touch outside, a game started without its resources was not finished and stayed black.
 fun Activity.showMessageDialogBox (titleResource : Int? = null, messageToShowResource: Int,
                                    onCloseDialogBox :(()-> Unit)? =null){
     this.runOnUiThread {
+        if (isFinishing || isDestroyed) {
+            // no window to show it in (BadTokenException): closed at once
+            onCloseDialogBox?.invoke()
+            return@runOnUiThread
+        }
         MaterialDialog(this).show {
             if (titleResource!= null) {
                 title(titleResource)
             }
             message(messageToShowResource)
-
-            positiveButton(R.string.ok_text){ onCloseDialogBox?.invoke() }
+            onDismiss { onCloseDialogBox?.invoke() }
+            positiveButton(R.string.ok_text)
         }
     }
 }
@@ -92,6 +99,11 @@ fun Activity.showErrorDialogBox (messageToShow : String, onCloseDialogBox :(()->
 fun Activity.showMessageDialogBox (title: String = "", messageToShow : String,
                                    onCloseDialogBox :(()-> Unit)? =null){
     this.runOnUiThread {
+        if (isFinishing || isDestroyed) {
+            // no window to show it in (BadTokenException): closed at once
+            onCloseDialogBox?.invoke()
+            return@runOnUiThread
+        }
         MaterialDialog(this).show {
             if (title.isNotEmpty()) {
                 title(text = title)
@@ -137,14 +149,24 @@ fun Activity.getScreenResolution(drawInSafeArea : Boolean = false): ScreenResolu
 fun Activity.hideSystemBarsAndWait(callback: () -> Unit = {}) {
     window.decorView.apply {
         post{
+            // once: the bars hidden, the callback runs and the listener goes. It stayed, and the callback (the safe
+            // area's padding, the engine's screen resolution) ran again at every layout of the whole game.
             viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+                private var done = false
+
                 override fun onGlobalLayout() {
                     postDelayed({
+                        if (done) {
+                            return@postDelayed
+                        }
                         ViewCompat.getRootWindowInsets(this@apply)?.let {
                             if (!it.isVisible(WindowInsetsCompat.Type.systemBars())) {
+                                done = true
+                                viewTreeObserver.removeOnGlobalLayoutListener(this)
                                 callback()
                             }
                         } ?: run {
+                            done = true
                             viewTreeObserver.removeOnGlobalLayoutListener(this)
                         }
                     }, ONE_FRAME_DELAY)
@@ -184,21 +206,39 @@ fun Context.isExternalStoragePermissionGranted () : Boolean {
     ) == PackageManager.PERMISSION_GRANTED
 }
 
+// The decor view padded to the safe area: the game's surface and the overlays (screen controls, mouse cursor) are
+// laid in it. Padded again when the display turns (sensorLandscape: the phone turned over, the cutout and the
+// navigation bar on the other side); set once, the padding stayed on the old side - the picture and the controls
+// under the cutout, an empty strip on the other side. Only on a turn: bars shown for a while (a swipe, the keyboard)
+// keep it as it is, the game is not resized under the player's fingers.
 fun Activity.displayInSafeArea() {
     val v = window.decorView.rootView
-    ViewCompat.getRootWindowInsets(v)?.let { insets ->
-        val bars = insets.getInsets(
-            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-        )
+    val insets = ViewCompat.getRootWindowInsets(v) ?: return
+    v.applySafeAreaPadding(insets)
+    v.setBackgroundColor(Color.BLACK)
 
-        v.also {
-            it.updatePadding(
-                left = bars.left,
-                top = bars.top,
-                right = bars.right,
-                bottom = bars.bottom)
-            it.setBackgroundColor(Color.BLACK)
+    // the turn seen by the display's rotation or by the cutout's insets, whichever comes first (the cutout's change
+    // with the insets; the rotation for a screen without one)
+    var paddedForRotation = v.display?.rotation
+    var paddedForCutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+    ViewCompat.setOnApplyWindowInsetsListener(v) { view, newInsets ->
+        val rotation = view.display?.rotation
+        val cutout = newInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+        if (rotation != paddedForRotation || cutout != paddedForCutout) {
+            paddedForRotation = rotation
+            paddedForCutout = cutout
+            view.applySafeAreaPadding(newInsets)
         }
+        // the decor's own handling, and its children's, as without the listener
+        ViewCompat.onApplyWindowInsets(view, newInsets)
+    }
+}
+
+private fun View.applySafeAreaPadding(insets: WindowInsetsCompat) {
+    val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+    if (paddingLeft != bars.left || paddingTop != bars.top || paddingRight != bars.right ||
+        paddingBottom != bars.bottom) {
+        updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
     }
 }
 

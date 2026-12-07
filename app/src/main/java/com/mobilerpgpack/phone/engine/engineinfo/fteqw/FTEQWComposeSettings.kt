@@ -133,33 +133,6 @@ class FTEQWComposeSettings : IEngineUIController {
                     }
                 }
             }
-            FTEQWGames.Quake3 -> {
-                RequestPath(stringResource(R.string.path_to_quake3_root_dir),
-                    prefsStorage.pathToQuake3,
-                    prefsStorage.pathToQuake3PrefsKey, requestMode = RequestPathMode.Directory)
-
-                DrawHorizontalDivider()
-
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)) {
-
-                    Box(modifier = Modifier.weight(1.0f)){
-                        RequestPath(stringResource(R.string.path_to_quake3_base_dir),
-                            prefsStorage.pathToQuake3BaseDir,
-                            prefsStorage.pathToQuake3BaseDirPrefsKey, requestMode = RequestPathMode.Directory)
-                    }
-
-                    Button(modifier = Modifier.padding(end = 4.dp), onClick = {
-                        prefsStorage.setStringValue(prefsStorage.pathToQuake3BaseDirPrefsKey, "")
-                    }, colors = buttonsColors) {
-                        Text(
-                            text = stringResource(R.string.clear),
-                            textAlign = TextAlign.Center,
-                            color = onPrimaryColor
-                        )
-                    }
-                }
-            }
             FTEQWGames.Hexen2 -> {
                 RequestPath(stringResource(R.string.path_to_hexen2_root_dir),
                     prefsStorage.pathToHexen2,
@@ -230,33 +203,6 @@ class FTEQWComposeSettings : IEngineUIController {
                     }
                 }
             }
-            FTEQWGames.HalfLife -> {
-                RequestPath(stringResource(R.string.path_to_halflife_root_dir),
-                    prefsStorage.pathToHalfLife,
-                    prefsStorage.pathToHalfLifePrefsKey, requestMode = RequestPathMode.Directory)
-
-                DrawHorizontalDivider()
-
-                Row(verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)) {
-
-                    Box(modifier = Modifier.weight(1.0f)){
-                        RequestPath(stringResource(R.string.path_to_halflife_base_dir),
-                            prefsStorage.pathToHalfLifeBaseDir,
-                            prefsStorage.pathToHalfLifeBaseDirPrefsKey, requestMode = RequestPathMode.Directory)
-                    }
-
-                    Button(modifier = Modifier.padding(end = 4.dp), onClick = {
-                        prefsStorage.setStringValue(prefsStorage.pathToHalfLifeBaseDirPrefsKey, "")
-                    }, colors = buttonsColors) {
-                        Text(
-                            text = stringResource(R.string.clear),
-                            textAlign = TextAlign.Center,
-                            color = onPrimaryColor
-                        )
-                    }
-                }
-            }
         }
 
         DrawHorizontalDivider()
@@ -278,11 +224,6 @@ class FTEQWComposeSettings : IEngineUIController {
                         prefsStorage.pathToQuake2ModsDir,
                         prefsStorage.pathToQuake2ModsDirPrefsKey, requestMode = RequestPathMode.Directory)
                 }
-                FTEQWGames.Quake3 -> {
-                    RequestPath(stringResource(R.string.path_to_quake3_mods_dir),
-                        prefsStorage.pathToQuake3ModsDir,
-                        prefsStorage.pathToQuake3ModsDirPrefsKey, requestMode = RequestPathMode.Directory)
-                }
                 FTEQWGames.Hexen2 -> {
                     RequestPath(stringResource(R.string.path_to_hexen2_mods_dir),
                         prefsStorage.pathToHexen2ModsDir,
@@ -292,11 +233,6 @@ class FTEQWComposeSettings : IEngineUIController {
                     RequestPath(stringResource(R.string.path_to_custom_game_mods_dir),
                         prefsStorage.pathToCustomGameModsDir,
                         prefsStorage.pathToCustomGameModsDirPrefsKey, requestMode = RequestPathMode.Directory)
-                }
-                FTEQWGames.HalfLife -> {
-                    RequestPath(stringResource(R.string.path_to_halflife_mods_dir),
-                        prefsStorage.pathToHalfLifeModsDir,
-                        prefsStorage.pathToHalfLifeModsDirPrefsKey, requestMode = RequestPathMode.Directory)
                 }
             }
 
@@ -321,12 +257,6 @@ class FTEQWComposeSettings : IEngineUIController {
                         prefsStorage.pathToQuake2ManifestPrefsKey, requestMode = RequestPathMode.File,
                         requiredFileExtensions = allowedManifestExtensions)
                 }
-                FTEQWGames.Quake3 -> {
-                    RequestPath(stringResource(R.string.path_to_quake3_manifest),
-                        prefsStorage.pathToQuake3Manifest,
-                        prefsStorage.pathToQuake3ManifestPrefsKey, requestMode = RequestPathMode.File,
-                        requiredFileExtensions = allowedManifestExtensions)
-                }
                 FTEQWGames.Hexen2 -> {
                     RequestPath(stringResource(R.string.path_to_hexen2_manifest),
                         prefsStorage.pathToHexen2Manifest,
@@ -337,12 +267,6 @@ class FTEQWComposeSettings : IEngineUIController {
                     RequestPath(stringResource(R.string.path_to_custom_game_manifest),
                         prefsStorage.pathToCustomGameManifest,
                         prefsStorage.pathToCustomGameManifestPrefsKey, requestMode = RequestPathMode.File,
-                        requiredFileExtensions = allowedManifestExtensions)
-                }
-                FTEQWGames.HalfLife -> {
-                    RequestPath(stringResource(R.string.path_to_halflife_manifest),
-                        prefsStorage.pathToHalfLifeManifest,
-                        prefsStorage.pathToHalfLifeManifestPrefsKey, requestMode = RequestPathMode.File,
                         requiredFileExtensions = allowedManifestExtensions)
                 }
             }

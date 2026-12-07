@@ -78,8 +78,11 @@ open class ViewState(
         sizePercent.value = preferencesStorage.getFloatValue( keySize, defaultSizePercent).getNotNullValue()
         alpha.value = preferencesStorage.getFloatValue(keyAlpha, defaultAlpha).getNotNullValue()
         sdlKeyCode.value = preferencesStorage.getIntValue( sdlKeyEventPrefsKey, defaultSdlKeyEvent).getNotNullValue()
-        viewRenderRule.value = enumValueOf<ViewRenderRule>(preferencesStorage.getStringValue(viewRenderRulePrefsKey,
-            defaultViewRenderRule.toString()).getNotNullValue())
+        // a saved name that is no rule (any more) is the default, not an IllegalArgumentException
+        viewRenderRule.value = preferencesStorage.getStringValue(viewRenderRulePrefsKey,
+            defaultViewRenderRule.toString()).getNotNullValue().let { saved ->
+            ViewRenderRule.entries.firstOrNull { it.name == saved } ?: defaultViewRenderRule
+        }
         isDeleted.value = preferencesStorage.getBooleanValue(isDeletedPrefsKey, isDeletedInitialState).getNotNullValue()
         useViewAsToggle.value = preferencesStorage.getBooleanValue(useViewAsTogglePrefsKey, useViewAsToggleInitialState).getNotNullValue()
         consumeTouchEvents.value = preferencesStorage.getBooleanValue(consumeTouchEventsPrefsKey, consumeTouchEventsInitialState).getNotNullValue()

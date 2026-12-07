@@ -12,28 +12,30 @@ extern TranslationOptions create_translation_options();
 extern unique_ptr<Translator> create_translator (string model_path, bool multi_thread = true );
 extern vector<vector<string>> tokenize_sentences(SentencePieceProcessor *tokenizer,
                                                  const vector<string> *sentences);
-static unique_ptr<SentencePieceProcessor> sp = nullptr;
-static unique_ptr<ctranslate2::Translator> translator = nullptr;
+extern void append_sentence(string &out, string decoded, const string &prefix);
+extern bool load_model(unique_ptr<SentencePieceProcessor> &sp_out, const string &spm_path,
+                       unique_ptr<Translator> &translator_out, const string &model_path);
 
-string translate(string input, vector<string > *sentences, string *source_locale, string *target_locale) {
-    if (input.empty()){
-        return "";
-    }
+// (the java side calls in under its lock: one call at a time)
+// Never destroyed (references to objects made with new): a game quits with exit() (the launcher's exitProcess,
+// the engines' own), which runs the static destructors while a translation on a background thread may still
+// be inside translate_batch - the model, its worker thread pool and the tokenizers were destroyed under it.
+// release() still frees what they hold (reset).
+static unique_ptr<SentencePieceProcessor> &sp = *new unique_ptr<SentencePieceProcessor>();
+static unique_ptr<ctranslate2::Translator> &translator = *new unique_ptr<ctranslate2::Translator>();
 
-    if (!translator || !sp) {
-        return input;
+// Empty when not translated: no model, an error, nothing came out (the input was returned, and the app took it
+// for the translation and saved it)
+static string translate(const string &input, const vector<string> *sentences, const string *source_locale,
+                        const string *target_locale) {
+    if (input.empty() || !translator || !sp) {
+        return {};
     }
 
     try {
-
-        string source_prefix = "__" + *source_locale + "__";
-        const vector<string> target_prefix = {"__" + *target_locale + "__"};
-
-        vector<vector<string>> target_prefixes;
-        target_prefixes.reserve(sentences->size());
-        for (size_t i = 0; i < sentences->size(); ++i) {
-            target_prefixes.push_back(target_prefix);
-        }
+        const string source_prefix = "__" + *source_locale + "__";
+        const string target_token = "__" + *target_locale + "__";
+        const vector<vector<string>> target_prefixes(sentences->size(), vector<string>{target_token});
 
         auto tokenized_sentences = tokenize_sentences(sp.get(), sentences);
 
@@ -49,15 +51,12 @@ string translate(string input, vector<string > *sentences, string *source_locale
         for (const auto& result : results) {
             string decoded;
             sp->Decode(result.output(),&decoded);
-            full_output += decoded.substr(6);
+            append_sentence(full_output, decoded, target_token);
         }
-        return full_output.substr(1);
-    }
-    catch (const std::exception& e) {
-        return input;
+        return full_output;
     }
     catch (...) {
-        return input;
+        return {};
     }
 }
 
@@ -74,16 +73,16 @@ Java_com_mobilerpgpack_ctranslate2proxy_M2M100Translator_initializeFromJni
     if (translator!= nullptr) {
         return;
     }
-    sp = make_unique<SentencePieceProcessor>();
-    sp->Load(jstringToStdString(env, pathToSourceProcessor));
-    translator = create_translator(jstringToStdString(env, pathToTranslationModel), true);
+    load_model(sp, jstringToStdString(env, pathToSourceProcessor),
+               translator, jstringToStdString(env, pathToTranslationModel));
 }
 
+// null: not translated
 JNIEXPORT jstring JNICALL Java_com_mobilerpgpack_ctranslate2proxy_M2M100Translator_translateFromJni
         (JNIEnv *env, jobject thisObject, jstring text, jobject sentences, jstring sourceLocale,
          jstring targetLocale) {
     if (translator == nullptr){
-        return  text;
+        return nullptr;
     }
 
     string textString = jstringToStdString(env,text);
@@ -91,19 +90,16 @@ JNIEXPORT jstring JNICALL Java_com_mobilerpgpack_ctranslate2proxy_M2M100Translat
     string targetLocaleString = jstringToStdString(env,targetLocale);
     auto native_sentences = toVectorString(env, sentences);
 
-    return toJString(env,translate(textString,&native_sentences, &sourceLocaleString,
-                                   &targetLocaleString));
+    const string translated = translate(textString, &native_sentences, &sourceLocaleString, &targetLocaleString);
+    return translated.empty() ? nullptr : toJString(env, translated);
 }
 
 JNIEXPORT void JNICALL Java_com_mobilerpgpack_ctranslate2proxy_M2M100Translator_releaseFromJni
         (JNIEnv *env, jobject thisObject) {
-    if (translator == nullptr){
-        return;
+    if (translator != nullptr) {
+        translator->detach_models();
     }
-    sp.reset();
-    translator->detach_models();
     translator.reset();
-    sp = nullptr;
-    translator = nullptr;
+    sp.reset();
 }
 }

@@ -37,7 +37,8 @@ class DoomRpgEngineInfo(
         val savedDoomRpgScreenWidth = preferencesStorage.getIntValue(preferencesStorage.savedDoomRpgScreenWidthPrefsKey).value!!
         val savedDoomRpgScreenHeight= preferencesStorage.getIntValue(preferencesStorage.savedDoomRpgScreenHeightPrefsKey).value!!
 
-        if (savedDoomRpgScreenWidth != width && savedDoomRpgScreenHeight != height) {
+        // a screen that changed one side only (the same height, another width) was not recalculated
+        if (savedDoomRpgScreenWidth != width || savedDoomRpgScreenHeight != height) {
             preferencesStorage.setIntValue(preferencesStorage.savedDoomRpgScreenWidthPrefsKey, width)
             preferencesStorage.setIntValue(preferencesStorage.savedDoomRpgScreenHeightPrefsKey, height)
             setRecalculateScreenResolutionsState(true)

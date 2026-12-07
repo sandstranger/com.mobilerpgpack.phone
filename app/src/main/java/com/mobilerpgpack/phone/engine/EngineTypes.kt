@@ -17,5 +17,8 @@ enum class EngineTypes {
 
     companion object{
         val DefaultActiveEngine = WolfensteinRpg
+
+        // a saved name of an engine removed from the app (Dhewm3, OpenXRAY) is the default engine
+        fun fromName(name: String?): EngineTypes = entries.firstOrNull { it.name == name } ?: DefaultActiveEngine
     }
 }

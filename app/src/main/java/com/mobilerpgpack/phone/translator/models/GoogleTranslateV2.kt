@@ -18,6 +18,7 @@ import retrofit2.Retrofit
 import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.Query
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.getValue
 
 class GoogleTranslateV2 (private val context : Context) : ITranslationModel,KoinComponent {
@@ -50,7 +51,11 @@ class GoogleTranslateV2 (private val context : Context) : ITranslationModel,Koin
             googleTranslateV2(text, sourceLocale, targetLocale)
         }
 
-        return TranslationResult(deferred.await(),true)
+        // a failed request ("Translation error: ...", or nothing parsed) was reported translated: the
+        // error text was shown in the game and saved to the database as the translation, for good
+        val translatedText = deferred.await()
+        return if (translatedText.isNullOrBlank()) TranslationResult(text, false)
+            else TranslationResult(translatedText, true)
     }
 
     override fun release() {
@@ -62,7 +67,7 @@ class GoogleTranslateV2 (private val context : Context) : ITranslationModel,Koin
         text: String,
         sourceLocale: String,
         targetLocale: String
-    ): String {
+    ): String? {
         return try {
             val response = translateService.translate(
                 sourceLang = sourceLocale,
@@ -70,8 +75,10 @@ class GoogleTranslateV2 (private val context : Context) : ITranslationModel,Koin
                 text = text
             )
             parseTranslation(response)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            "Translation error: ${e.message}"
+            null
         }
     }
 

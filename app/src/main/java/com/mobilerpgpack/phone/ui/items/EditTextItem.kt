@@ -134,10 +134,22 @@ fun EditTextItem(
     singleLine : Boolean = true,
     onValueChange: ((Int) -> Unit)? = null){
     EditTextItem(title, value.toString(), hint, singleLine, keyboardType = KeyboardType.Number){
-        val newValue = it.toIntOrNull() ?: 0
+        val newValue = it.parseIntInput() ?: return@EditTextItem
         onValueChange?.invoke(newValue)
     }
 }
+
+// The number fields: spaces around the number and a decimal comma (a Russian keyboard's) are taken; text that
+// is no number leaves the value as it was (it was set to 0: a port, a scale, a count reset by a typo).
+// An empty field is 0, as before.
+internal fun String.parseIntInput(): Int? = trim().let { if (it.isEmpty()) 0 else it.toIntOrNull() }
+
+internal fun String.parseLongInput(): Long? = trim().let { if (it.isEmpty()) 0L else it.toLongOrNull() }
+
+// Finite only: toFloatOrNull takes "NaN" and "Infinity", which went through every clamp (NaN < min is false) into
+// sensitivities, offsets and the keyboard's alpha
+internal fun String.parseFloatInput(): Float? =
+    trim().replace(',', '.').let { if (it.isEmpty()) 0f else it.toFloatOrNull()?.takeIf { value -> value.isFinite() } }
 
 
 @Composable
@@ -159,7 +171,7 @@ fun EditTextItem(
     singleLine : Boolean = true,
     onValueChange: ((Float) -> Unit)? = null){
     EditTextItem(title, value.toString(), hint, singleLine, keyboardType = KeyboardType.Decimal){
-        val newValue = it.toFloatOrNull() ?: 0.0f
+        val newValue = it.parseFloatInput() ?: return@EditTextItem
         onValueChange?.invoke(newValue)
     }
 }

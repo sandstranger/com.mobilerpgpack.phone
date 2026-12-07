@@ -192,7 +192,7 @@ class PsyDoomComposeSettings : IEngineUIController, KoinComponent {
         val peerTypeString = preferencesStorage.peerType.getComposableValue(PeerType.Client.name)
 
         val peerType by rememberSaveable (peerTypeString) {
-            mutableStateOf(enumValueOf<PeerType>(peerTypeString)) }
+            mutableStateOf(PeerType.fromName(peerTypeString)) }
 
         ListPreferenceItem(
             stringResource(R.string.psydoom_peer_type), peerType) {
@@ -848,12 +848,6 @@ class PsyDoomComposeSettings : IEngineUIController, KoinComponent {
         ListPreferenceItem(stringResource(R.string.psydoom_preserve_ammo_on_respawn),
             coopPreserveAmmoFactor,) {
             viewModel.coopPreserveAmmoFactor = it
-        }
-        DrawHorizontalDivider()
-
-        SwitchItem(stringResource(R.string.psydoom_preserve_weapons_on_respawn),
-            viewModel.coopPreserveWeaponsAsLiveData) {
-            viewModel.coopPreserveWeapons = it
         }
         DrawHorizontalDivider()
 

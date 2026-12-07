@@ -89,7 +89,6 @@ abstract class SDLImageButton(
     protected fun Modifier.interactiveControlModifier (isEditMode: Boolean, inGame: Boolean,
                                                        onColorFilterChanged : (BlendModeColorFilter?) -> Unit = {}) : Modifier{
         val modifierTouse = this.fillMaxSize().minimumInteractiveComponentSize()
-        val inGame = remember { inGame }
 
         if (!inGame){
             return modifierTouse

@@ -36,6 +36,7 @@ import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
 import com.mobilerpgpack.phone.main.KoinModulesProvider
+import com.mobilerpgpack.phone.translator.ITranslationModelsDownloader
 import com.mobilerpgpack.phone.ui.activity.ScreenControlsEditorActivity
 import com.mobilerpgpack.phone.ui.getButtonsColors
 import com.mobilerpgpack.phone.ui.getOnBackgroundColor
@@ -53,7 +54,6 @@ import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPath
 import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPathMode
 import com.mobilerpgpack.phone.ui.items.prefsitems.SwitchPreferenceItem
 import com.mobilerpgpack.phone.ui.screen.screencontrols.ControlsProvider
-import com.mobilerpgpack.phone.ui.screen.viewmodels.DownloadViewModel
 import com.mobilerpgpack.phone.ui.screen.viewmodels.SettingsScreenViewModel
 import com.mobilerpgpack.phone.utils.IAssetExtractor
 import com.mobilerpgpack.phone.utils.PreferencesStorage
@@ -72,7 +72,14 @@ class SettingsScreen : ComposeScreen(SCREEN_NAME) {
         val preferencesStorage : PreferencesStorage = koinInject()
         val activeEngineString = preferencesStorage.activeEngineString.getComposableValue(EngineTypes.DefaultActiveEngine.name)
         val activeEngine = rememberSaveable(activeEngineString) {
-            enumValueOf<EngineTypes>(activeEngineString)
+            EngineTypes.fromName(activeEngineString)
+        }
+        // an engine removed from the app still saved as the active one threw here at every start; the saved
+        // name is replaced too: the game activity and the screen controls look the engine up by it
+        LaunchedEffect(activeEngine, activeEngineString) {
+            if (activeEngine.name != activeEngineString) {
+                preferencesStorage.setActiveEngineValue(activeEngine)
+            }
         }
         val settingsScreenViewModel : SettingsScreenViewModel = koinViewModel ()
         settingsScreenViewModel.apply {
@@ -100,10 +107,11 @@ class SettingsScreen : ComposeScreen(SCREEN_NAME) {
         }
     }
 
+    // The download itself: get<DownloadViewModel>() made a new view model (a factory) just to cancel it, not the
+    // screen's own; that one now cancels its job too when it is cleared
     override fun onMainActivityFinish() {
         super.onMainActivityFinish()
-        val downloadViewModel : DownloadViewModel = get ()
-        downloadViewModel.cancelDownload()
+        get<ITranslationModelsDownloader>().cancelDownloadModel()
     }
 
     @Composable
@@ -132,7 +140,8 @@ class SettingsScreen : ComposeScreen(SCREEN_NAME) {
                 )
             }
 
-            DrawAllSettings( innerPadding, activeEngine,navController, viewModel)
+            // the padding is this column's already: given again it was doubled under the button
+            DrawAllSettings(PaddingValues(), activeEngine, navController, viewModel)
         }
     }
 
@@ -373,8 +382,8 @@ class SettingsScreen : ComposeScreen(SCREEN_NAME) {
         val preferencesStorage : PreferencesStorage = koinInject()
         val activity = LocalActivity.current!!
         val engineState = preferencesStorage.activeEngineString.getComposableValue(EngineTypes.DefaultActiveEngine.name)
-        val activeEngine = rememberSaveable(engineState) { enumValueOf<EngineTypes>(engineState) }
-        val engineInfo : IEngineInfo = koinInject(named(engineState))
+        val activeEngine = rememberSaveable(engineState) { EngineTypes.fromName(engineState) }
+        val engineInfo : IEngineInfo = koinInject(named(activeEngine.name))
         val controlsProvider : ControlsProvider = koinInject (named(activeEngine.name))
 
         if (controlsProvider.drawControlsTypesInMenu){

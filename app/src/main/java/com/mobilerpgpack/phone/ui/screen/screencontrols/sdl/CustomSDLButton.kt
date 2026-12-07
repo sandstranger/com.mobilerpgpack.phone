@@ -10,7 +10,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -40,9 +43,11 @@ abstract class CustomSDLButton(
     consumeTouchEventsByDefault : Boolean = true,
     ignoreOutOfBoundsTouchEvents : Boolean = false,
     showInQuickPanel : Boolean = false) : SDLImageButton(
+        // named: positional, consumeTouchEventsByDefault went into isDeleted and every later one a place up
         id, engineType, offsetXPercent, offsetYPercent, sizePercent, alpha, sdlKeyEvent,
-        NOT_EXISTING_RES, useToggle, defaultViewRenderRule, controlsType,
-    consumeTouchEventsByDefault, ignoreOutOfBoundsTouchEvents,showInQuickPanel), KoinComponent {
+        NOT_EXISTING_RES, useToggle, defaultViewRenderRule, controlsType, isDeleted = true,
+        consumeTouchEventsByDefault = consumeTouchEventsByDefault,
+        ignoreOutOfBoundsTouchEvents = ignoreOutOfBoundsTouchEvents, showInQuickPanel = showInQuickPanel), KoinComponent {
 
     final override val viewState: ViewState = ViewState(
         id,
@@ -67,7 +72,10 @@ abstract class CustomSDLButton(
     @Composable
     final override fun DrawView(isEditMode: Boolean, inGame: Boolean, size: Dp) {
         val viewState = remember { viewState }
-        DrawView(modifier = Modifier.interactiveControlModifier(isEditMode, inGame), id = viewState.id)
+        // a toggled on button in yellow, as the image buttons: the color filter was dropped, nothing showed the state
+        var toggledOn by remember { mutableStateOf(false) }
+        DrawView(modifier = Modifier.interactiveControlModifier(isEditMode, inGame) { toggledOn = it != null },
+            color = if (toggledOn) Color.Yellow else Color.White, id = viewState.id)
     }
 
     private companion object {

@@ -1,8 +1,5 @@
 package com.mobilerpgpack.phone.ui.screen.screencontrols
 
-import android.annotation.SuppressLint
-import android.view.ViewTreeObserver
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,6 +39,7 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +49,8 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -59,8 +58,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.mobilerpgpack.phone.R
@@ -120,7 +117,6 @@ abstract class ScreenController : IScreenController {
             _isEditMode.value = value
         }
 
-    @SuppressLint("ConfigurationScreenWidthHeight")
     @Composable
     override fun DrawScreenControls(
         activeEngine: EngineTypes,
@@ -159,17 +155,15 @@ abstract class ScreenController : IScreenController {
             }
         }
 
-        val activity = LocalActivity.current!!
-        val configuration = LocalConfiguration.current
-        val rootView = activity.window.decorView.rootView
         val controlsType = remember { controlsProvider.activeControlsType.value!! }
-        val density = remember (activity.resources.displayMetrics.density) {
-            activity.resources.displayMetrics.density }
+        val density = LocalDensity.current.density
         val clampButtonsPrefsKey = remember { booleanPreferencesKey("${activeEngineSaved.name.lowercase()}_${controlsType.name.lowercase()}") }
         val viewsToDraw = remember { mutableMapOf<String, IScreenControlsView>() }
         var selectedButtonId by remember { mutableStateOf<String?>(null) }
         var selectedButtonAlpha by remember { mutableStateOf<String?>(null) }
-        val isEditMode = _isEditMode.getComposableValue(!inGame)
+        // the editor is always in the edit mode: the LiveData (false) until the effect above set it, the first frame
+        // drew the controls live and without the edit panel
+        val isEditMode = _isEditMode.getComposableValue(!inGame) || !inGame
         val backgroundColor by remember (inGame, isEditMode) {
             mutableStateOf(if (!inGame) {
                 Color.DarkGray
@@ -180,18 +174,24 @@ abstract class ScreenController : IScreenController {
         var clampButtons by remember {
             mutableStateOf(preferencesStorage.getClampButtonsValue(clampButtonsPrefsKey).getNotNullValue())
         }
-        var screenWidthPx by remember { mutableFloatStateOf(configuration.screenWidthDp * density) }
-        var screenHeightPx by remember { mutableFloatStateOf(configuration.screenHeightDp * density) }
+        // The controls' area (px), measured: the views are placed and sized as parts of it. It was the configuration's
+        // screen size, the first one only (kept after the screen changed), and before Android 15 without the
+        // navigation bar and the cutout: the controls never reached the right edge of the screen they are drawn on.
+        // In the safe area mode it was the display metrics less the insets, read at every layout of the whole window.
+        var screenWidthPx by remember { mutableFloatStateOf(0f) }
+        var screenHeightPx by remember { mutableFloatStateOf(0f) }
         val showQuickPanelItems = _showQuickPanelItems.getComposableValue()
         val showScreenControls = _showScreenControls.getComposableValue()
 
         fun clampView(state: ViewState, clampForced : Boolean = false) {
             if (clampButtons || clampForced) {
                 state.apply {
-                    offsetXPercent.value = offsetXPercent.value!!.coerceIn(0f, 1f - sizePercent.value!!)
+                    // a view as wide as the screen, or (square, sized by the width) taller than a wide screen, has no
+                    // room left: its range is empty, and coerceIn throws on an empty range
+                    offsetXPercent.value = offsetXPercent.value!!.coerceIn(0f, (1f - sizePercent.value!!).coerceAtLeast(0f))
                     val buttonHeightPx = sizePercent.value!! * screenWidthPx
-                    val buttonHeightPercent = buttonHeightPx / screenHeightPx
-                    offsetYPercent.value = offsetYPercent.value!!.coerceIn(0f, 1f - buttonHeightPercent)
+                    val buttonHeightPercent = if (screenHeightPx > 0f) buttonHeightPx / screenHeightPx else 0f
+                    offsetYPercent.value = offsetYPercent.value!!.coerceIn(0f, (1f - buttonHeightPercent).coerceAtLeast(0f))
                 }
             }
         }
@@ -232,181 +232,168 @@ abstract class ScreenController : IScreenController {
             return sizeDp
         }
 
-        if (drawInSafeAreaSaved) {
-            rootView.apply {
-                DisposableEffect(this) {
-                    val listener = ViewTreeObserver.OnGlobalLayoutListener {
-                        val insets = ViewCompat.getRootWindowInsets(this@apply)!!
-                        val metrics = resources.displayMetrics
-                        val systemBarsInsets = insets.getInsets(
-                            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-                        )
-
-                        screenWidthPx =
-                            (metrics.widthPixels - systemBarsInsets.left - systemBarsInsets.right).toFloat()
-                        screenHeightPx =
-                            (metrics.heightPixels - systemBarsInsets.top - systemBarsInsets.bottom).toFloat()
-
-                        loadAllViews()
-                    }
-                    viewTreeObserver.addOnGlobalLayoutListener(listener)
-                    onDispose {
-                        viewTreeObserver.removeOnGlobalLayoutListener(listener)
-                    }
-                }
-            }
-        }
-        else{
-            LaunchedEffect(Unit) {
-                loadAllViews()
-            }
-        }
-
         DrawTouchScreen(activeEngineSaved,blockTouchCameraEvents,
             drawInSafeAreaSaved,isEditMode, inGame) {
-            if (!hideOnScreenControls) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(backgroundColor)
-                ) {
-                    if (isEditMode) {
-                        val editControlsViewSize = getViewSize(0.3f)
-                        EditControls(
-                            selectedButtonId,
-                            selectedButtonAlpha,
-                            onAlphaChange = { delta ->
-                                selectedButtonId?.let { id ->
-                                    viewsToDraw[id]!!.viewState.apply {
-                                        alpha.value = (alpha.value!! + delta).coerceIn(MIN_VIEW_ALPHA, MAX_VIEW_ALPHA)
-                                        selectedButtonAlpha = alpha.value!!.roundToString()
-                                        save()
-                                    }
-                                }
-                            },
-                            onSizeChange = { deltaPercent ->
-                                selectedButtonId?.let { id ->
-                                    viewsToDraw[id]!!.viewState.apply {
-                                        sizePercent.value = (sizePercent.value!! + deltaPercent).coerceIn(
-                                            MIN_VIEW_SIZE,
-                                            MAX_VIEW_SIZE
-                                        )
-                                        save()
-                                    }
-                                }
-                            },
-                            onCustomViewSelected = { customView ->
-                                customView.viewState.apply {
-                                    isDeleted.value = false
-                                    clampView(this, clampForced = true)
-                                    save()
-                                }
-                            },
-                            onViewDeleted = { viewIdToDelete ->
-                                viewsToDraw[viewIdToDelete]!!.viewState.apply {
-                                    resetToDefaults()
-                                    isDeleted.value = true
-                                    save()
-                                }
-                                selectedButtonId = null
-                                selectedButtonAlpha = null
-                            },
-                            onReset = {
-                                selectedButtonId = null
-                                selectedButtonAlpha = null
-                                preferencesStorage.setBooleanValue(clampButtonsPrefsKey, true)
-                                clampButtons = true
-                                viewsToDraw.values.forEach { view ->
-                                    view.viewState.apply {
-                                        val wasDeletedBeforeReset = isDeleted.getNotNullValue()
-                                        resetToDefaults()
-                                        val isDeletedNow = isDeleted.getNotNullValue()
-                                        if (!isDeletedNow) {
-                                            clampView(this, true)
-                                        }
-                                        if (!wasDeletedBeforeReset || !isDeletedNow) {
-                                            save()
-                                        }
-                                    }
-                                }
-                            },
-                            onBack = {
-                                selectedButtonId = null
-                                selectedButtonAlpha = null
-                                if (!inGame) {
-                                    onBackSaved()
-                                }
-                                else{
-                                    this@ScreenController.isEditMode = false
-                                }
-                            },
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .sizeIn(
-                                    minWidth = editControlsViewSize,
-                                    minHeight = editControlsViewSize
-                                )
-                        )
+            // always there (the hidden controls' keyboard and pause buttons are sized by it too): the area is the
+            // overlay, the safe area in that mode (the decor view is padded to it), the same in the game and the editor
+            Box(modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { size ->
+                    if (size.width > 0 && size.height > 0) {
+                        screenWidthPx = size.width.toFloat()
+                        screenHeightPx = size.height.toFloat()
+                        loadAllViews()
                     }
-
-                    if (readyToDrawControls) {
-
-                        viewsToDraw.forEach { (id, view) ->
-                            val id = remember (id) { id }
-                            val view = remember(view) { view }
-                            remember(view.viewState) { view.viewState }.apply {
-                                val sizePercent = sizePercent.getComposableValue()
-                                val offsetXPercent = offsetXPercent.getComposableValue()
-                                val renderOffsetX by remember (offsetXPercent, screenWidthPx) {
-                                    mutableFloatStateOf(offsetXPercent * screenWidthPx) }
-                                val offsetYPercent = offsetYPercent.getComposableValue()
-                                val isDeleted = isDeleted.getComposableValue()
-                                val viewRenderRule = viewRenderRule.observeAsState().value
-                                val showInQuickPanel = showInQuickPanel.getComposableValue()
-
-                                val renderOffsetY by remember (offsetYPercent, screenHeightPx) {
-                                    mutableFloatStateOf(offsetYPercent * screenHeightPx) }
-
-                                val renderView by remember(
-                                    isDeleted,
-                                    viewRenderRule,
-                                    showInQuickPanel,
-                                    showScreenControls,
-                                    showQuickPanelItems,
-                                    isEditMode,
-                                    inGame
-                                ) {
-                                    mutableStateOf(!isDeleted && (isEditMode || view.renderView))
-                                }
-
-                                if (renderView) {
-                                    DrawView(
-                                        viewToDraw = view,
-                                        offset = Offset(renderOffsetX, renderOffsetY),
-                                        sizeDp = getViewSize(sizePercent),
-                                        isEditMode = isEditMode,
-                                        isSelected = (selectedButtonId == id),
-                                        onClick = {
-                                            if (isEditMode) {
-                                                selectedButtonId = id
-                                                selectedButtonAlpha = alpha.value!!.roundToString()
-                                                preferencesStorage.setBooleanValue(
-                                                    clampButtonsPrefsKey,
-                                                    false
-                                                )
-                                                clampButtons = false
-                                            }
-                                        },
-                                        onDragEnd = { newX, newY ->
-                                            this.offsetXPercent.value = (newX / screenWidthPx)
-                                            this.offsetYPercent.value = (newY / screenHeightPx)
+                }) {
+                if (!hideOnScreenControls) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(backgroundColor)
+                    ) {
+                        if (isEditMode) {
+                            val editControlsViewSize = getViewSize(0.3f)
+                            EditControls(
+                                selectedButtonId,
+                                selectedButtonAlpha,
+                                onAlphaChange = { delta ->
+                                    selectedButtonId?.let { id ->
+                                        viewsToDraw[id]?.viewState?.apply {
+                                            alpha.value = (alpha.value!! + delta).coerceIn(MIN_VIEW_ALPHA, MAX_VIEW_ALPHA)
+                                            selectedButtonAlpha = alpha.value!!.roundToString()
                                             save()
-                                        },
-                                        inGame = inGame,
+                                        }
+                                    }
+                                },
+                                onSizeChange = { deltaPercent ->
+                                    selectedButtonId?.let { id ->
+                                        viewsToDraw[id]?.viewState?.apply {
+                                            sizePercent.value = (sizePercent.value!! + deltaPercent).coerceIn(
+                                                MIN_VIEW_SIZE,
+                                                MAX_VIEW_SIZE
+                                            )
+                                            // grown at the right or bottom edge, it went on past it
+                                            clampView(this, clampForced = true)
+                                            save()
+                                        }
+                                    }
+                                },
+                                onCustomViewSelected = { customView ->
+                                    customView.viewState.apply {
+                                        isDeleted.value = false
+                                        clampView(this, clampForced = true)
+                                        save()
+                                    }
+                                },
+                                onViewDeleted = { viewIdToDelete ->
+                                    viewsToDraw[viewIdToDelete]?.viewState?.apply {
+                                        resetToDefaults()
+                                        isDeleted.value = true
+                                        save()
+                                    }
+                                    selectedButtonId = null
+                                    selectedButtonAlpha = null
+                                },
+                                onReset = {
+                                    selectedButtonId = null
+                                    selectedButtonAlpha = null
+                                    preferencesStorage.setBooleanValue(clampButtonsPrefsKey, true)
+                                    clampButtons = true
+                                    viewsToDraw.values.forEach { view ->
+                                        view.viewState.apply {
+                                            val wasDeletedBeforeReset = isDeleted.getNotNullValue()
+                                            resetToDefaults()
+                                            val isDeletedNow = isDeleted.getNotNullValue()
+                                            if (!isDeletedNow) {
+                                                clampView(this, true)
+                                            }
+                                            if (!wasDeletedBeforeReset || !isDeletedNow) {
+                                                save()
+                                            }
+                                        }
+                                    }
+                                },
+                                onBack = {
+                                    selectedButtonId = null
+                                    selectedButtonAlpha = null
+                                    if (!inGame) {
+                                        onBackSaved()
+                                    }
+                                    else{
+                                        this@ScreenController.isEditMode = false
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .sizeIn(
+                                        minWidth = editControlsViewSize,
+                                        minHeight = editControlsViewSize
                                     )
-                                }
-                            }
+                            )
+                        }
 
+                        if (readyToDrawControls) {
+
+                            viewsToDraw.forEach { (id, view) ->
+                                val id = remember (id) { id }
+                                val view = remember(view) { view }
+                                remember(view.viewState) { view.viewState }.apply {
+                                    val sizePercent = sizePercent.getComposableValue()
+                                    val offsetXPercent = offsetXPercent.getComposableValue()
+                                    val renderOffsetX by remember (offsetXPercent, screenWidthPx) {
+                                        mutableFloatStateOf(offsetXPercent * screenWidthPx) }
+                                    val offsetYPercent = offsetYPercent.getComposableValue()
+                                    val isDeleted = isDeleted.getComposableValue()
+                                    val viewRenderRule = viewRenderRule.observeAsState().value
+                                    val showInQuickPanel = showInQuickPanel.getComposableValue()
+
+                                    val renderOffsetY by remember (offsetYPercent, screenHeightPx) {
+                                        mutableFloatStateOf(offsetYPercent * screenHeightPx) }
+
+                                    val renderView by remember(
+                                        isDeleted,
+                                        viewRenderRule,
+                                        showInQuickPanel,
+                                        showScreenControls,
+                                        showQuickPanelItems,
+                                        isEditMode,
+                                        inGame
+                                    ) {
+                                        mutableStateOf(!isDeleted && (isEditMode || view.renderView))
+                                    }
+
+                                    if (renderView) {
+                                        DrawView(
+                                            viewToDraw = view,
+                                            offset = Offset(renderOffsetX, renderOffsetY),
+                                            sizeDp = getViewSize(sizePercent),
+                                            isEditMode = isEditMode,
+                                            isSelected = (selectedButtonId == id),
+                                            onClick = {
+                                                if (isEditMode) {
+                                                    selectedButtonId = id
+                                                    selectedButtonAlpha = alpha.value!!.roundToString()
+                                                    preferencesStorage.setBooleanValue(
+                                                        clampButtonsPrefsKey,
+                                                        false
+                                                    )
+                                                    clampButtons = false
+                                                }
+                                            },
+                                            onDragEnd = { newX, newY ->
+                                                this.offsetXPercent.value = (newX / screenWidthPx)
+                                                this.offsetYPercent.value = (newY / screenHeightPx)
+                                                // kept on the screen: dropped off it, a view could not be touched
+                                                // to be selected again, only a reset of all the controls got it back
+                                                clampView(this, clampForced = true)
+                                                save()
+                                            },
+                                            inGame = inGame,
+                                        )
+                                    }
+                                }
+
+                            }
                         }
                     }
                 }
@@ -414,7 +401,10 @@ abstract class ScreenController : IScreenController {
         }
 
         if (inGame && hideOnScreenControls){
-            this.isEditMode = false
+            // not in the composition itself: setting the LiveData there recomposed while composing
+            LaunchedEffect(Unit) {
+                this@ScreenController.isEditMode = false
+            }
             val showOnlyVirtualKeyboardButton = remember {
                 preferencesStorage.hideScreenControls.getNotNullValue() && preferencesStorage.alwaysShowKeyboardButton.getNotNullValue() }
             val sdlKeyboard = koinInject<SDLKeyboard>(named(KeyboardType.SDL3Keyboard.name))
@@ -475,59 +465,72 @@ abstract class ScreenController : IScreenController {
         isSelected: Boolean,
         onClick: () -> Unit,
         onDragEnd: (x: Float, y: Float) -> Unit) {
-        val viewToDraw = remember (viewToDraw){ viewToDraw }
-        val viewState = remember (viewToDraw.viewState){ viewToDraw.viewState }
-        var position by remember(viewState.id) { mutableStateOf(offset) }
-        val intOffset by remember (viewState.id, position){ mutableStateOf(IntOffset(position.x.roundToInt(),
-            position.y.roundToInt())) }
+        val viewState = viewToDraw.viewState
+        // Where the view is dragged to (the editor); null when it is not: then its saved place is drawn. The dragged
+        // place was a state synced from the saved one a frame late (LaunchedEffect), and only when that one changed:
+        // dropped where the saved place stayed the same (kept on the screen by the clamp), it was drawn where the
+        // finger let go of it.
+        var dragPosition by remember(viewState.id) { mutableStateOf<Offset?>(null) }
+        // read by the touch handlers, which live on while these change (a handler keyed on the selection too ended a
+        // drag that selected the view: it moved only from a second touch)
+        val currentOffset by rememberUpdatedState(offset)
+        val currentIsSelected by rememberUpdatedState(isSelected)
+        val currentOnClick by rememberUpdatedState(onClick)
+        val currentOnDragEnd by rememberUpdatedState(onDragEnd)
         val alpha = viewState.alpha.getComposableValue()
-        val color by remember (isSelected, isEditMode){ mutableStateOf(if (isSelected && isEditMode) selectedViewBackgroundColor
-        else Color.Transparent) }
+        val color = if (isSelected && isEditMode) selectedViewBackgroundColor else Color.Transparent
         val shape = remember { RoundedCornerShape(8.dp) }
 
-        LaunchedEffect(offset) {
-            position = offset
+        // saved also when cancelled (a system gesture took the touch): it was left where it was dragged, unsaved
+        fun endDrag() {
+            dragPosition?.let { currentOnDragEnd(it.x, it.y) }
+            dragPosition = null
+        }
+
+        // the edit mode closed during a drag: its handler is gone with no end
+        LaunchedEffect(isEditMode) {
+            if (!isEditMode) {
+                endDrag()
+            }
         }
 
         Box(
             modifier = Modifier
-                .offset { intOffset }
+                .offset {
+                    val position = dragPosition ?: currentOffset
+                    IntOffset(position.x.roundToInt(), position.y.roundToInt())
+                }
                 .size(sizeDp)
                 .minimumInteractiveComponentSize()
                 .safeAlpha(alpha)
                 .background(color, shape)
-                .pointerInput(isEditMode, isSelected) {
+                .pointerInput(isEditMode) {
                     if (!isEditMode) {
                         return@pointerInput
                     }
                     detectDragGestures(
                         onDragStart = {
-                            if (isEditMode && !isSelected) {
-                                onClick()
+                            if (!currentIsSelected) {
+                                currentOnClick()
                             }
                         },
                         onDrag = { _, dragAmount ->
-                            if (isEditMode && isSelected) {
-                                position =
-                                    Offset(position.x + dragAmount.x, position.y + dragAmount.y)
-                            }
+                            dragPosition = (dragPosition ?: currentOffset) + dragAmount
                         },
-                        onDragEnd = {
-                            if (isEditMode && isSelected) {
-                                onDragEnd(position.x, position.y)
-                            }
-                        }
+                        onDragEnd = { endDrag() },
+                        onDragCancel = { endDrag() }
                     )
                 }
-                .pointerInput(isEditMode, isSelected) {
+                .pointerInput(isEditMode) {
                     if (!isEditMode) {
                         return@pointerInput
                     }
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
-                            if (event.type == PointerEventType.Press && isEditMode && !isSelected && event.changes.any { it.pressed }) {
-                                onClick()
+                            if (event.type == PointerEventType.Press && !currentIsSelected &&
+                                event.changes.any { it.pressed }) {
+                                currentOnClick()
                             }
                         }
                     }
@@ -646,10 +649,17 @@ abstract class ScreenController : IScreenController {
             }
 
             if (showViewEditor){
-                val viewToDraw by remember (selectedButtonId)
-                { mutableStateOf(_activeViewsToDraw.first { it.viewState.id == selectedButtonId }) }
-                DrawViewEditor(viewToDraw) {
-                    showViewEditor = false
+                // the selection can be gone (deleted, reset) while the editor was asked for: first {} threw then
+                val viewToDraw = remember (selectedButtonId)
+                { _activeViewsToDraw.firstOrNull { it.viewState.id == selectedButtonId } }
+                if (viewToDraw == null) {
+                    LaunchedEffect(Unit) {
+                        showViewEditor = false
+                    }
+                } else {
+                    DrawViewEditor(viewToDraw) {
+                        showViewEditor = false
+                    }
                 }
             }
         }
@@ -715,10 +725,13 @@ abstract class ScreenController : IScreenController {
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally){
                         val sdlKeyCode = viewState.sdlKeyCode.getComposableValue()
+                        // observed: read as it was, the reset above left the old rule shown (nothing else here
+                        // recomposed unless the key changed too)
+                        val viewRenderRuleValue = viewState.viewRenderRule.observeAsState().value
                         viewState.apply {
                             EnumDropdown(
                                 stringResource(R.string.screen_controls_view_render_rule),
-                                viewRenderRule.value
+                                viewRenderRuleValue
                             ) {
                                 viewRenderRule.value = it
                                 save()
@@ -821,9 +834,14 @@ abstract class ScreenController : IScreenController {
 
     @Composable
     private fun DrawCustomViewsEditor(onViewSelected: (selectedView: IScreenControlsView?) -> Unit) {
-        val itemsToDraw = remember { _activeViewsToDraw.filter { it.viewState.isDeleted.value!! }.toList() }
+        // ids are the list's keys: a duplicate one would make LazyColumn throw
+        val itemsToDraw = remember { _activeViewsToDraw.filter { it.viewState.isDeleted.value!! }
+            .distinctBy { it.viewState.id }.toList() }
         if (itemsToDraw.isEmpty()) {
-            onViewSelected(null)
+            // nothing to add: closed after the composition, not from inside it
+            LaunchedEffect(Unit) {
+                onViewSelected(null)
+            }
             return
         }
         val onSurfaceVariantColor = getOnSurfaceVariantColor()

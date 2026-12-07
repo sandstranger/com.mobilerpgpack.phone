@@ -62,7 +62,7 @@ class PsyDoomEngineInfo(mainEngineLib: String,
                 it += FILE_COMMAND
 
                 modsModel.mods.forEach { mod: Mod ->
-                    val pathToMod = mod.pathToMod.liveData.value
+                    val pathToMod = mod.pathToMod.value
                     if (!pathToMod.isNullOrEmpty() && File(pathToMod).exists()) {
                         it += pathToMod
                     }
@@ -116,7 +116,7 @@ class PsyDoomEngineInfo(mainEngineLib: String,
             val port = psyDoomPreferencesStorage.port.value!!
             val addPort = port > 0
 
-            val peerType = enumValueOf<PeerType>(psyDoomPreferencesStorage.peerType.value!!)
+            val peerType = PeerType.fromName(psyDoomPreferencesStorage.peerType.value)
 
             when (peerType) {
                 PeerType.Server -> {

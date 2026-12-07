@@ -20,10 +20,12 @@ class KeyCodesProvider : IKeyCodesProvider {
             charArray[0] = it
             charMap.getEvents(charArray)
         }
-        return if (!events.isNullOrEmpty()) {
-            val keyCode = events[0].keyCode
+        // the key itself, not the modifier before it: 'A', '!' are SHIFT down, key down, ... (events[0] sent SHIFT)
+        val keyCode = events?.firstOrNull { it.action == KeyEvent.ACTION_DOWN && !KeyEvent.isModifierKey(it.keyCode) }
+            ?.keyCode
+        return if (keyCode != null) {
             cachedKeyEvents[charItem] = keyCode
-            return keyCode
+            keyCode
         } else KeyEvent.KEYCODE_UNKNOWN
     }
 }

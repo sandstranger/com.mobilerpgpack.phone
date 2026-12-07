@@ -48,7 +48,7 @@ open class Doom64EngineInfo(
             if (modsModel.modsCanBeUsed){
                 it += FILE_COMMAND
                 modsModel.mods.forEach { mod : Mod ->
-                    val pathToMode = mod.pathToMod.liveData.value
+                    val pathToMode = mod.pathToMod.value
                     if (!pathToMode.isNullOrEmpty() && File(pathToMode).exists()){
                         it+=pathToMode
                     }

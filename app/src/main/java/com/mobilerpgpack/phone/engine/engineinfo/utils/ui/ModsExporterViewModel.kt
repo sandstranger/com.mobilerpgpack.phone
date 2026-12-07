@@ -14,16 +14,20 @@ class ModsExporterViewModel : ViewModel(), KoinComponent {
     fun importMods(modsModel: ModsModel, pathToFile : String){
         File(pathToFile).let { modsFile ->
             if (modsFile.exists()){
-                modsModel.load((modsFile.readText()))
+                // a file that cannot be read (no permission for it, gone meanwhile) is not imported, not a crash
+                val text = try { modsFile.readText() } catch (_: Exception) { return }
+                modsModel.load(text)
             }
         }
     }
 
     fun exportMods(uri: Uri, text: String): Boolean {
         return try {
-            context.contentResolver.openOutputStream(uri)?.use { stream ->
-                stream.write(text.toByteArray(Charsets.UTF_8))
-                stream.flush()
+            // no stream for the document: nothing was written (it reported success)
+            val stream = context.contentResolver.openOutputStream(uri) ?: return false
+            stream.use {
+                it.write(text.toByteArray(Charsets.UTF_8))
+                it.flush()
             }
             true
         } catch (e: Exception) {

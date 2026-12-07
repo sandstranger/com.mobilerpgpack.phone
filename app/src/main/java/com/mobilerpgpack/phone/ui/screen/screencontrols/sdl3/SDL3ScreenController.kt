@@ -37,7 +37,8 @@ class SDL3ScreenController : SDLScreenController() {
 
     override fun onMotionEventFinished(event: MotionEvent) {
         super.onMotionEventFinished(event)
-        SDLSurface.getScaleGestureDetector().onTouchEvent(event)
+        // (static, made by SDLSurface's constructor: null for a touch before the surface was made)
+        SDLSurface.getScaleGestureDetector()?.onTouchEvent(event)
     }
 
     override fun onPinchZoom(zoom: Float, event: Int) =

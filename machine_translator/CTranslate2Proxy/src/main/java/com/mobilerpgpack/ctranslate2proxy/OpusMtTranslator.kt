@@ -14,7 +14,7 @@ class OpusMtTranslator(
         pathToTargetProcessor: String
     )
 
-    private external fun translateFromJni( sourceText : String, sentences: List<String>): String
+    private external fun translateFromJni( sourceText : String, sentences: List<String>): String?
 
     private external fun releaseFromJni()
 
@@ -27,7 +27,7 @@ class OpusMtTranslator(
     override suspend fun translate(
         text: String, sourceLocale: String,
         targetLocale: String
-    ): String  {
+    ): String?  {
         synchronized(lockObject) {
             if (text.isEmpty()){
                 return text

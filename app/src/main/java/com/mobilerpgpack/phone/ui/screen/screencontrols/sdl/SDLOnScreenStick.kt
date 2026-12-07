@@ -1,32 +1,25 @@
 package com.mobilerpgpack.phone.ui.screen.screencontrols.sdl
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mobilerpgpack.phone.engine.EngineTypes
@@ -42,7 +35,6 @@ import org.koin.core.component.KoinComponent
 import org.koin.core.component.get
 import org.koin.core.qualifier.named
 import kotlin.math.abs
-import kotlin.math.hypot
 import kotlin.math.min
 
 abstract class SDLOnScreenStick(engineType: EngineTypes,
@@ -88,69 +80,29 @@ abstract class SDLOnScreenStick(engineType: EngineTypes,
 
     @Composable
     private fun DrawStick(isEditMode: Boolean, inGame: Boolean) {
-        fun updateStick(x: Float, y: Float, invokeUpdateStickEventForced : Boolean = false) {
-            if ((isEditMode || !inGame) && !invokeUpdateStickEventForced){
-                return
-            }
+        // Only in the game: in the editor and in the settings' preview the stick is only drawn
+        val active = inGame && !isEditMode
+        // Where the finger holding the stick is (the canvas' px); unspecified when none is
+        var finger by remember { mutableStateOf(Offset.Unspecified) }
 
-            controllerJnaLayer.apply {
-                destroyVirtualControllerAsync(engineInfo)
-                initializeVirtualControllerAsync()
-                setControllerAxis(axisX, getAxisValue(x),
-                    axisY, getAxisValue(y))
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            DrawStick(
-                isEditMode, inGame,
-                onUpdateStick = ::updateStick
-            )
-        }
-    }
-
-    @Composable
-    private fun DrawStick(
-        isEditMode: Boolean,
-        inGame: Boolean,
-        onUpdateStick: (Float, Float, Boolean) -> Unit
-    ) {
-        val inGame = remember { inGame }
-        val isEditMode by remember (isEditMode) { mutableStateOf(isEditMode) }
-        var currentX by remember { mutableFloatStateOf(-1f) }
-        var currentY by remember { mutableFloatStateOf(-1f) }
-        var down by remember { mutableStateOf(false) }
-        var dragId by remember { mutableStateOf<PointerId?>(null) }
-        var canvasW by remember { mutableIntStateOf(0) }
-        var canvasH by remember { mutableIntStateOf(0) }
-        val viewState = remember { viewState }
-        val showInQuickPanel by remember (viewState.showInQuickPanel) {
-            mutableStateOf(viewState.showInQuickPanel)
-        }
-        val viewRenderRule by remember (viewState.viewRenderRule) {
-            mutableStateOf(viewState.viewRenderRule)
-        }
-
-        fun clearResources(){
-            if (inGame && (dragId!=null || down)){
-                onUpdateStick(0f, 0f, true)
-                currentX = -1f
-                currentY = -1f
-                dragId = null
-                down = false
+        fun release() {
+            if (finger.isSpecified) {
+                finger = Offset.Unspecified
+                releaseStick()
             }
         }
 
-        LaunchedEffect (isEditMode, inGame, showInQuickPanel, viewRenderRule) {
-            clearResources()
+        // The stick let go when it stops taking touches (the editor opened) or leaves the screen: else the game keeps
+        // the last push, the player walking on with no finger on the stick
+        LaunchedEffect(active) {
+            if (!active) {
+                release()
+            }
         }
 
         DisposableEffect(Unit) {
             onDispose {
-                clearResources()
+                release()
             }
         }
 
@@ -162,131 +114,79 @@ abstract class SDLOnScreenStick(engineType: EngineTypes,
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
                 .minimumInteractiveComponentSize()
-                .onSizeChanged { size ->
-                    canvasW = size.width
-                    canvasH = size.height
-                }
-                .pointerInput(isEditMode,inGame, showInQuickPanel, viewRenderRule) {
-                    if (isEditMode || !inGame) {
+                .pointerInput(active) {
+                    if (!active) {
                         return@pointerInput
                     }
 
                     awaitPointerEventScope {
+                        var dragId: PointerId? = null
+                        fun moveTo(position: Offset) {
+                            finger = position
+                            val axes = StickGeometry(size.width.toFloat(), size.height.toFloat(),
+                                STROKE_WIDTH.toPx()).axes(position)
+                            moveStick(axes.x, axes.y)
+                        }
+
                         while (true) {
                             val event = awaitPointerEvent()
-                            for (change in event.changes) {
-                                change.apply {
-                                    val x = position.x
-                                    val y = position.y
-
-                                    when{
-                                        changedToDown() && dragId == null -> {
-                                            dragId = id
-                                            down = true
-                                            currentX = x
-                                            currentY = y
-                                        }
-
-                                        (changedToUp() || !pressed) && dragId == id -> {
-                                            down = false
-                                            currentX = -1f
-                                            currentY = -1f
-                                            onUpdateStick(0f, 0f, false)
-                                            dragId = null
-                                        }
-
-                                        positionChanged() && dragId == id -> run {
-                                            currentX = x
-                                            currentY = y
-                                            val strokeWidthPx = 2.dp.toPx()
-                                            val w = canvasW.toFloat().takeIf { it > 0f } ?: return@run
-                                            val h = canvasH.toFloat().takeIf { it > 0f } ?: return@run
-                                            val minDim = min(w, h)
-
-                                            val outerRadius = minDim / 2f - strokeWidthPx
-                                            val knobRadius = minDim / 5f
-                                            val allowedRadius = outerRadius - knobRadius
-                                            val overshoot = knobRadius * 0.3f
-                                            val maxAllowed = allowedRadius + overshoot
-
-                                            val centerX = w / 2f
-                                            val centerY = h / 2f
-
-                                            var vx = currentX - centerX
-                                            var vy = currentY - centerY
-                                            val dist = hypot(vx, vy)
-
-                                            if (dist > maxAllowed && dist > 0f) {
-                                                val s = maxAllowed / dist
-                                                vx *= s
-                                                vy *= s
-                                            }
-
-                                            val drawX = (centerX + vx).coerceIn(knobRadius, w - knobRadius)
-                                            val drawY = (centerY + vy).coerceIn(knobRadius, h - knobRadius)
-
-                                            val normX = ((drawX - centerX) /
-                                                    (allowedRadius.coerceAtLeast(1f))).coerceIn(-1f, 1f)
-                                            val normY = ((drawY - centerY) /
-                                                    (allowedRadius.coerceAtLeast(1f))).coerceIn(-1f, 1f)
-
-                                            onUpdateStick(normX, normY,false)
-                                        }
-                                    }
-
-                                    consume()
+                            // The holding finger first: one lifted and another put down in the same event, the new
+                            // one takes the stick
+                            event.changes.firstOrNull { it.id == dragId }?.let { change ->
+                                if (!change.pressed) {
+                                    dragId = null
+                                    release()
+                                } else if (change.position != finger) {
+                                    moveTo(change.position)
                                 }
                             }
+
+                            if (dragId == null) {
+                                // The push sent on the touch itself too: with the finger then held still (no moves)
+                                // the knob was drawn pushed and the game got nothing
+                                event.changes.firstOrNull { it.changedToDown() }?.let { change ->
+                                    dragId = change.id
+                                    moveTo(change.position)
+                                }
+                            }
+
+                            event.changes.forEach { it.consume() }
                         }
                     }
                 }
         ) {
-            val w = canvasW.toFloat().takeIf { it > 0f } ?: size.width
-            val h = canvasH.toFloat().takeIf { it > 0f } ?: size.height
-            val minDim = min(w, h)
-            val strokeWidthPx = 2.dp.toPx()
-            val outerRadius = minDim / 2f - strokeWidthPx
-            val knobRadius = minDim / 5f
-            val allowedRadius = outerRadius - knobRadius
-            val overshoot = knobRadius * 0.3f
-            val maxAllowed = allowedRadius + overshoot
-
-            val centerX = w / 2f
-            val centerY = h / 2f
+            val strokeWidth = STROKE_WIDTH.toPx()
+            val geometry = StickGeometry(size.width, size.height, strokeWidth)
 
             drawCircle(
                 color = Color.Gray,
-                radius = outerRadius,
-                center = Offset(centerX, centerY),
-                style = Stroke(width = strokeWidthPx)
+                radius = geometry.outerRadius,
+                center = geometry.center,
+                style = Stroke(width = strokeWidth)
             )
 
-            if (down) {
-                var vx = currentX - centerX
-                var vy = currentY - centerY
-                val dist = hypot(vx, vy)
-
-                if (dist > maxAllowed && dist > 0f) {
-                    val s = maxAllowed / dist
-                    vx *= s
-                    vy *= s
-                }
-
-                var drawX = centerX + vx
-                var drawY = centerY + vy
-
-                drawX = drawX.coerceIn(knobRadius, w - knobRadius)
-                drawY = drawY.coerceIn(knobRadius, h - knobRadius)
-
+            val heldAt = finger
+            if (heldAt.isSpecified) {
                 drawCircle(
                     color = Color.Gray,
-                    radius = knobRadius,
-                    center = Offset(drawX, drawY),
-                    style = Stroke(width = strokeWidthPx)
+                    radius = geometry.knobRadius,
+                    center = geometry.knobCenter(heldAt),
+                    style = Stroke(width = strokeWidth)
                 )
             }
         }
     }
+
+    private fun moveStick(x: Float, y: Float) {
+        controllerJnaLayer.apply {
+            destroyVirtualControllerAsync(engineInfo)
+            initializeVirtualControllerAsync()
+            setControllerAxis(axisX, getAxisValue(x), axisY, getAxisValue(y))
+        }
+    }
+
+    // Only the axes: a let go needs no controller made, nor remade (a new one starts centred)
+    private fun releaseStick() = controllerJnaLayer.setControllerAxis(axisX, 0f, axisY, 0f)
 
     private fun getAxisValue (sourceValue: Float) = when {
         abs(sourceValue) < STICK_DEAD_ZONE -> 0f
@@ -294,11 +194,39 @@ abstract class SDLOnScreenStick(engineType: EngineTypes,
         else -> (sourceValue * STICK_SCALE).coerceAtLeast(-1f)
     }
 
+    // The stick's circles, one for the drawing and the touches (the canvas' size, in px)
+    private class StickGeometry(width: Float, height: Float, strokeWidth: Float) {
+        private val minDim = min(width, height)
+        val center = Offset(width / 2f, height / 2f)
+        val outerRadius = minDim / 2f - strokeWidth
+        val knobRadius = minDim / 5f
+        // The finger this far from the centre is a full push: the knob's edge on the ring
+        private val fullPushRadius = (outerRadius - knobRadius).coerceAtLeast(1f)
+        // The knob drawn a bit past the ring, as far as the canvas goes
+        private val maxKnobDistance = min(fullPushRadius + knobRadius * KNOB_OVERSHOOT,
+            minDim / 2f - knobRadius).coerceAtLeast(0f)
+
+        fun knobCenter(finger: Offset): Offset {
+            val push = finger - center
+            val distance = push.getDistance()
+            return if (distance > maxKnobDistance) center + push * (maxKnobDistance / distance) else finger
+        }
+
+        // The push as the stick's axes, its length 0..1 in every direction, as a gamepad's round stick. Each axis was
+        // clamped on its own: off the axes the push went past 1 (1.2 on a diagonal), the player faster that way
+        fun axes(finger: Offset): Offset {
+            val push = (finger - center) / fullPushRadius
+            val length = push.getDistance()
+            return if (length > 1f) push / length else push
+        }
+    }
+
     private companion object{
         private const val STICK_DEAD_ZONE = 0.05f
         private const val STICK_SCALE = 1.0f
+        private const val KNOB_OVERSHOOT = 0.3f
+        private val STROKE_WIDTH = 2.dp
         private const val LEFT_STICK_ID = "left_onscreen_stick"
         private const val RIGHT_STICK_ID = "right_onscreen_stick"
     }
 }
-

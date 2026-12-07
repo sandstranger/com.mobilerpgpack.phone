@@ -51,10 +51,11 @@
     <string name="always_show_keyboard_button">始终显示屏幕键盘按钮，即使屏幕控制完全禁用</string>
     <string name="block_touch_camera_events">触摸屏虚拟摇杆激活时，屏蔽触摸屏相机事件</string>
     <string name="command_line_args">命令行参数</string>
-    <string name="path_to_uzdoom_wad_file">UZDoom主文件路径</string>
+    <string name="path_to_uzdoom_wad_file">UZDoom主文件路径（Doom 引擎游戏的 IWAD，或 Selaco 的 Selaco.ipk3）</string>
     <string name="path_to_mods_folder">模组文件夹路径。这将覆盖当前的模组历史记录</string>
     <string name="enable_mods_autoupdate">如果选择了模组文件夹，则在应用启动时启用模组自动更新</string>
     <string name="uzdoom_enable_light_shaders">启用在光照着色器</string>
+    <string name="uzdoom_force_etc2_textures">将纹理压缩为 ETC2（内存占用为四分之一；在不支持 DXT 的 GPU 上，DXT 纹理（如 Selaco 的）仍会转换为 ETC2）</string>
     <string name="uzdoom_rendering_api">渲染API</string>
     <string name="uzdoom_rendering_gles_version">OpenGL ES版本</string>
     <string name="uzdoom_autoload_widescreen">自动加载宽屏支持</string>
@@ -296,10 +297,6 @@
     <string name="path_to_hexen2_base_dir">Hexen II 基础目录路径</string>
     <string name="path_to_hexen2_mods_dir">Hexen II 模组目录路径</string>
     <string name="path_to_hexen2_manifest">Hexen II 清单文件路径 (.fmf)</string>
-    <string name="path_to_halflife_root_dir">Half-Life 1 根目录路径</string>
-    <string name="path_to_halflife_base_dir">Half-Life 1 基础目录路径</string>
-    <string name="path_to_halflife_mods_dir">Half-Life 1 模组目录路径</string>
-    <string name="path_to_halflife_manifest">Half-Life 1 清单文件路径 (.fmf)</string>
     <string name="enable_fteqw_manifest_support">启用自定义清单文件支持 (.fmf)</string>
     <string name="fteqw_game">当前 FTEQW 游戏</string>
     <string name="custom_game_directory">自定义游戏目录名称</string>

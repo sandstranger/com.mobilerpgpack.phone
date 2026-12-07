@@ -101,7 +101,6 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
                 list += buildCommand("r_skipDynamicTextures", disableDynamicTextures.value!!)
                 list += buildCommand("r_skipCopyTexture", disableCopyTextures.value!!)
                 list += buildCommand("r_skipDeforms", skipDeforms.value!!)
-                list += buildCommand("r_skipBlendLights", disableBlendLights.value!!)
                 list += buildCommand("r_skipOverlays", disableOverlays.value!!)
                 list += buildCommand("r_useLightDepthBounds", useLightDepthBounds.value!!)
                 list += buildCommand("r_skipIntelWorkarounds", disableIntelWorkarounds.value!!)

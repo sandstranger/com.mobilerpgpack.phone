@@ -159,7 +159,6 @@ class NLLB200TranslationModel(
             return TranslationResult(text, false)
         }
 
-        super.translate(text, locales[sourceLocale]!!, locales[targetLocale]!!)
         if (!isLocaleSupported(targetLocale) || !isModelDownloaded){
             return TranslationResult(text, false)
         }
@@ -167,10 +166,14 @@ class NLLB200TranslationModel(
         val sourceLocaleNLLB200Code = locales[sourceLocale]!!
         val targetLocaleNLLB200Code = locales[targetLocale]!!
 
+        val releasesAtRequest = releasesNow()
         val deferred = scope.async {
-            initialize(sourceLocaleNLLB200Code, targetLocaleNLLB200Code)
-            translator.translate(text, sourceLocaleNLLB200Code, targetLocaleNLLB200Code)
+            // not done after a release since the request (BaseM2M100TranslationModel.translateWithModel)
+            translateWithModel(text, sourceLocaleNLLB200Code, targetLocaleNLLB200Code, releasesAtRequest)
         }
-        return TranslationResult(deferred.await(),true)
+        // null: not translated (see BaseM2M100TranslationModel.translate)
+        val translated = deferred.await()
+        return if (translated.isNullOrEmpty()) TranslationResult(text, false)
+            else TranslationResult(translated, true)
     }
 }

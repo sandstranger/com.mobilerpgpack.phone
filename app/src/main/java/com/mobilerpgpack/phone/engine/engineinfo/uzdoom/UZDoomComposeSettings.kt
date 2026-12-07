@@ -89,6 +89,16 @@ class UZDoomComposeSettings : IEngineUIController, KoinComponent {
             preferencesStorage.enableLightShaders,
             preferencesStorage.enableLightShadersPrefsKey.name)
         DrawHorizontalDivider()
+        SwitchPreferenceItem(
+            stringResource(R.string.uzdoom_force_etc2_textures),
+            preferencesStorage.forceETC2Textures,
+            preferencesStorage.forceETC2TexturesPrefsKey.name)
+        DrawHorizontalDivider()
+        SwitchPreferenceItem(
+            stringResource(R.string.enable_etc_textures_cache),
+            preferencesStorage.enableETC2TextureCache,
+            preferencesStorage.enableETC2TextureCachePrefsKey.name)
+        DrawHorizontalDivider()
 
         SwitchItem(
             stringResource(R.string.uzdoom_autoload_lights),

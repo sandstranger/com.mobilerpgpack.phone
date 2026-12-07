@@ -21,6 +21,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.lang.reflect.Field
 import java.security.MessageDigest
+import java.util.Locale
 
 data class KeyCodeInfo (val keyCodeName : String, val keyCode : Int)
 
@@ -49,7 +50,7 @@ suspend fun waitUntil (delegateToAwait : () -> Boolean ){
 
 fun unzipArchive(zipFile: File, destDir: String, zipFileSha256: String): Boolean {
     try {
-        return zipFileSha256 == computeSHA256(zipFile) &&
+        return zipFileSha256.equals(computeSHA256(zipFile), ignoreCase = true) &&
                 unzipArchive(zipFile, destDir)
     } finally {
         zipFile.delete()
@@ -73,7 +74,7 @@ fun computeSHA256(file: File): String {
     }
 
     return FileInputStream(file).use { inputStream ->
-        computeSHA256(inputStream).joinToString("") { "%02x".format(it) }
+        computeSHA256(inputStream).joinToString("") { "%02x".format(Locale.ROOT, it) }
     }
 }
 

@@ -52,6 +52,10 @@ abstract class BaseM2M100TranslationModel(
     @Volatile
     protected var isModelDownloaded = false
 
+    // bumped by each release, under lockObject
+    @Volatile
+    private var releases = 0
+
     init {
         assetsExtractor.assetsStartedCopyListeners += { onAssetsStartedCopy() }
         assetsExtractor.assetsFinishCopyListeners += { onAssetsFinishCopy() }
@@ -60,17 +64,44 @@ abstract class BaseM2M100TranslationModel(
     override fun initialize(sourceLocale: String, targetLocale: String) {
         if (isModelDownloaded && !wasInitialize) {
             synchronized(lockObject) {
-                translator.initialize()
-                wasInitialize = true
+                // checked again: two translations started together both passed the first check
+                if (!wasInitialize) {
+                    translator.initialize()
+                    wasInitialize = true
+                }
             }
         }
     }
 
     override fun release() {
         synchronized(lockObject) {
+            releases++
             super.release()
             translator.release()
         }
+    }
+
+    // A translation asked for before a release (another model chosen in the settings) is not done after it: it
+    // initialized the released model again, loading it back into memory beside the new one. The native calls
+    // themselves are serialized by the proxy (ctranslate2proxy.Translator's lock), and a released one returns null.
+    protected fun releasesNow() = releases
+
+    // initialized under the lock unless released since the request (false then)
+    private fun initializeForRequest(sourceLocale: String, targetLocale: String,
+                                     releasesAtRequest: Int): Boolean = synchronized(lockObject) {
+        if (releases != releasesAtRequest) {
+            return@synchronized false
+        }
+        initialize(sourceLocale, targetLocale)
+        true
+    }
+
+    protected suspend fun translateWithModel(text: String, sourceLocale: String, targetLocale: String,
+                                             releasesAtRequest: Int): String? {
+        if (!initializeForRequest(sourceLocale, targetLocale, releasesAtRequest)) {
+            return null
+        }
+        return translator.translate(text, sourceLocale, targetLocale)
     }
 
     override suspend fun translate(
@@ -79,11 +110,15 @@ abstract class BaseM2M100TranslationModel(
         targetLocale: String
     ): TranslationResult {
         if (isLocaleSupported(targetLocale) && isModelDownloaded) {
+            val releasesAtRequest = releasesNow()
             val deferred = scope.async {
-                initialize(sourceLocale, targetLocale)
-                translator.translate(text, sourceLocale, targetLocale)
+                translateWithModel(text, sourceLocale, targetLocale, releasesAtRequest)
             }
-            return TranslationResult(deferred.await(), true)
+            // null: not translated (the model did not load, an error) - the text itself came back before and was
+            // saved as its translation for good
+            val translated = deferred.await()
+            return if (translated.isNullOrEmpty()) TranslationResult(text, false)
+                else TranslationResult(translated, true)
         }
         return TranslationResult(text, false)
     }

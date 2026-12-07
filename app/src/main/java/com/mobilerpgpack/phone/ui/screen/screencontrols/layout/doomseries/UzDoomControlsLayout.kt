@@ -441,7 +441,7 @@ val uzDoomAbsoluteTouchControlsLayout: Collection<IScreenControlsView> = listOf(
         offsetYPercent = 0.03f,
         sizePercent = 0.05f,
         buttonResId = R.drawable.toggles
-    ))
+    )) + selacoButtons(ControlsType.Default, aim = 0.81f to 0.7f, gadget = 0.94f to 0.37f, wheel = 0.94f to 0.55f)
 
 val uzDoomOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
     SDL3RadialWheel(
@@ -919,4 +919,54 @@ val uzDoomOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
         sizePercent = 0.05f,
         buttonResId = R.drawable.toggles,
         controlsType = ControlsType.OnScreenStick
-    ))
+    )) + selacoButtons(ControlsType.OnScreenStick, aim = 0.77f to 0.35f, gadget = 0.94f to 0.34f, wheel = 0.68f to 0.03f)
+
+// Selaco's own buttons (its IWAD, SelacoIWad), with its keys as its binds have them (UZDoom's
+// filter/selaco/engine/commonbinds.txt; V and B are the app's: aim / alt fire, its ability). On the main screen where
+// Doom's buttons it has no use for are - aim (weapon zoom's), dash (autorun's), melee and its gadget (flying up and down),
+// the weapon wheel, meds and the flashlight; the rest in the quick panel, where Doom's map and inventory keys are.
+private fun selacoButtons(controlsType: ControlsType, aim: Pair<Float, Float>, gadget: Pair<Float, Float>,
+                          wheel: Pair<Float, Float>): List<IScreenControlsView> {
+    fun button(id: String, place: Pair<Float, Float>, size: Float, resId: Int, key: Int, quickPanel: Boolean = false) =
+        SDL3ImageButton(
+            id,
+            EngineTypes.UZDoom,
+            offsetXPercent = place.first,
+            offsetYPercent = place.second,
+            sizePercent = size,
+            buttonResId = resId,
+            sdlKeyEvent = key,
+            showInQuickPanel = quickPanel,
+            controlsType = controlsType
+        )
+    return listOf(
+        button("selaco_aim", aim, 0.05f, R.drawable.binoculars, KeyEvent.KEYCODE_V),
+        button("selaco_dash", 0.55f to 0.85f, 0.06f, R.drawable.sprint, KeyEvent.KEYCODE_SHIFT_LEFT),
+        button("selaco_melee", 0.94f to 0.2f, 0.05f, R.drawable.broadsword, KeyEvent.KEYCODE_Q),
+        button("selaco_gadget", gadget, 0.05f, R.drawable.smash_arrows, KeyEvent.KEYCODE_G),
+        button("selaco_weapon_wheel", wheel, 0.05f, R.drawable.crossed_pistols, KeyEvent.KEYCODE_ALT_LEFT),
+        button("selaco_meds", 0.63f to 0.72f, 0.05f, R.drawable.syringe, KeyEvent.KEYCODE_Z),
+        button("selaco_flashlight", 0.55f to 0.72f, 0.05f, R.drawable.flashlight, KeyEvent.KEYCODE_F),
+        button("selaco_switch_gadget", 0.22f to 0.27f, 0.05f, R.drawable.circles_ext, KeyEvent.KEYCODE_H, true),
+        button("selaco_weapon_kit", 0.28f to 0.27f, 0.05f, R.drawable.upgrade, KeyEvent.KEYCODE_J, true),
+        button("selaco_ability", 0.34f to 0.27f, 0.05f, R.drawable.lunar_wand, KeyEvent.KEYCODE_B, true),
+        button("selaco_codex", 0.22f to 0.39f, 0.05f, R.drawable.pda, KeyEvent.KEYCODE_CAPS_LOCK, true),
+        button("selaco_objectives", 0.28f to 0.39f, 0.05f, R.drawable.objectives, KeyEvent.KEYCODE_M, true),
+        button("selaco_last_weapon", 0.34f to 0.39f, 0.05f, R.drawable.pass_turn, KeyEvent.KEYCODE_T, true),
+    )
+}
+
+// Doom's (and Heretic's, Hexen's, Strife's...) buttons that Selaco has no use for, or whose keys are others there
+private val doomOnlyButtons = setOf("pan", "zoom_in", "zoom_out", "say", "previous_item", "next_item", "drop_item",
+    "query_item", "toggle_grid", "toggle_texture", "secondary_fire", "fly_up", "fly_down", "stop_flying", "autorun",
+    "weapon_zoom")
+
+// One layout for UZDoom's games: Selaco is shown its buttons, the Doom games theirs; what they share keeps one place
+fun isUZDoomViewForGame(view: IScreenControlsView, selaco: Boolean): Boolean {
+    val id = view.viewState.id
+    return when {
+        id.startsWith("selaco_") -> selaco
+        id in doomOnlyButtons -> !selaco
+        else -> true
+    }
+}

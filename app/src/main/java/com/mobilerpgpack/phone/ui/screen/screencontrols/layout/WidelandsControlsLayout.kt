@@ -218,16 +218,6 @@ val widelandsAbsoluteControlsLayout: Collection<IScreenControlsView> = listOf(
         showInQuickPanel = true,
     ),
     SDL3ImageButton(
-        "toggle_soldier_levels",
-        EngineTypes.Widelands,
-        offsetXPercent = 0.22f,
-        offsetYPercent = 0.39f,
-        sizePercent = 0.05f,
-        buttonResId = R.drawable.upgrade,
-        sdlKeyEvent = KeyEvent.KEYCODE_L,
-        showInQuickPanel = true,
-    ),
-    SDL3ImageButton(
         "toggle_building_visibility",
         EngineTypes.Widelands,
         offsetXPercent = 0.28f,

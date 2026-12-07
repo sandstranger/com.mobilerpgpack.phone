@@ -18,6 +18,8 @@ import kotlin.getValue
 abstract class TranslationModel (private val context : Context,
                                  allowDownloadingOverMobile : Boolean = false ) :
     KoinComponent, ITranslationModel {
+    // set under downloadMutex on a background thread, cancelled from the UI thread (cancelDownloadingModel)
+    @Volatile
     private var currentDownload: Deferred<Boolean>? = null
     private val downloadMutex = Mutex()
 
@@ -33,6 +35,8 @@ abstract class TranslationModel (private val context : Context,
 
     abstract override val translationType : TranslationType
 
+    // set from the settings (UI thread), read by the download (background)
+    @Volatile
     override var allowDownloadingOveMobile : Boolean = false
 
     protected abstract fun initialize(sourceLocale: String, targetLocale : String)

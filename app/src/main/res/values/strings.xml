@@ -51,10 +51,11 @@
     <string name="always_show_keyboard_button">Always show keyboard onscreen button, even when screen controls completely disabled</string>
     <string name="block_touch_camera_events">Block touchscreen, when onscreen joystick type for touch is active</string>
     <string name="command_line_args">Command Line args</string>
-    <string name="path_to_uzdoom_wad_file">Path to UZDoom main file</string>
+    <string name="path_to_uzdoom_wad_file">Path to UZDoom main file (a Doom game\'s IWAD, or Selaco.ipk3 for Selaco)</string>
     <string name="path_to_mods_folder">Path to mods folder. This will overwrite current mod history</string>
     <string name="enable_mods_autoupdate">Enable mods autoupdate at app startup, if mods folder is selected</string>
     <string name="uzdoom_enable_light_shaders">Enable light shaders</string>
+    <string name="uzdoom_force_etc2_textures">Compress textures to ETC2 (a quarter of the memory; DXT textures, e.g. Selaco\'s, are converted to ETC2 anyway on GPUs without DXT)</string>
     <string name="uzdoom_rendering_api">Rendering API</string>
     <string name="uzdoom_rendering_gles_version">OpenGL ES version</string>
     <string name="uzdoom_autoload_widescreen">Autoload widescreen support</string>
@@ -298,10 +299,6 @@
     <string name="path_to_hexen2_base_dir">Path to Hexen2 base directory</string>
     <string name="path_to_hexen2_mods_dir">Path to Hexen2 mods directory</string>
     <string name="path_to_hexen2_manifest">Path to Hexen2 manifest (.fmf)</string>
-    <string name="path_to_halflife_root_dir">Path to Half Life 1 root directory</string>
-    <string name="path_to_halflife_base_dir">Path to Half Life 1 base directory</string>
-    <string name="path_to_halflife_mods_dir">Path to Half Life 1 mods directory</string>
-    <string name="path_to_halflife_manifest">Path to Half Life 1 manifest (.fmf)</string>
     <string name="enable_fteqw_manifest_support">Enable custom manifest (.fmf) support</string>
     <string name="fteqw_game">Active FTEQW Game</string>
     <string name="custom_game_directory">Custom game directory</string>

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -41,6 +42,8 @@ fun Modifier.onTouchDown(
     )
     var pointerId by remember { mutableStateOf<PointerId?>(null) }
     val ignoreConsuming = remember(ignoreConsuming) { ignoreConsuming }
+    // the handler outlives compositions: the action as it is now
+    val currentOnTouchDown by rememberUpdatedState(onTouchDown)
 
     LaunchedEffect(isEditMode, mouseButtonsEventsCanBeInvoked) {
         pointerId = null
@@ -53,6 +56,10 @@ fun Modifier.onTouchDown(
     }
 
     return this.pointerInput(isEditMode, mouseButtonsEventsCanBeInvoked) {
+        // the editor moves views: a touch there did the action (isEditMode was only a key)
+        if (isEditMode) {
+            return@pointerInput
+        }
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent()
@@ -61,7 +68,7 @@ fun Modifier.onTouchDown(
                         when{
                             changedToDown() && pointerId == null -> {
                                 pointerId = id
-                                onTouchDown()
+                                currentOnTouchDown()
                             }
 
                             (changedToUp() || isOutOfBounds(size, extendedTouchPadding) ||
@@ -101,30 +108,31 @@ fun Modifier.touchListenerModifier(
     val useViewAsToggle = viewState.useViewAsToggle.getComposableValue()
     var pointerId by remember { mutableStateOf<PointerId?>(null) }
     val sdlKeyCode = viewState.sdlKeyCode.getComposableValue()
-    val showInQuickPanel by remember(viewState.showInQuickPanel) {
-        mutableStateOf(viewState.showInQuickPanel)
-    }
-    val viewRenderRule by remember(viewState.viewRenderRule) {
-        mutableStateOf(viewState.viewRenderRule)
-    }
     val yellowColorFilter = retain { BlendModeColorFilter(Color.Yellow, BlendMode.SrcAtop) }
+    // The actions as they are now: the handler and the effects outlive compositions. The dispose's release was the
+    // first composition's onTouchUp, with the key code of then: after the key was changed in the editor, a button
+    // held while the controls went away left its new key down.
+    val currentOnTouchDown by rememberUpdatedState(onTouchDown)
+    val currentOnTouchUp by rememberUpdatedState(onTouchUp)
+    val currentOnColorFilterChanged by rememberUpdatedState(onColorFilterChanged)
+    val currentConsumePress by rememberUpdatedState(consumePress)
 
     fun clearResources() {
         pointerId = null
         if (inToggleMode || isPressed) {
-            onTouchUp()
+            currentOnTouchUp()
         }
         isPressed = false
         inToggleMode = false
     }
 
     LaunchedEffect(isEditMode, mouseButtonsEventsCanBeInvoked, consumeTouchEvents,
-        ignoreOutOfBoundsTouchEvents, useViewAsToggle, sdlKeyCode, showInQuickPanel, viewRenderRule) {
+        ignoreOutOfBoundsTouchEvents, useViewAsToggle, sdlKeyCode) {
         clearResources()
     }
 
     LaunchedEffect(inToggleMode, isEditMode, useViewAsToggle) {
-        onColorFilterChanged(if (inToggleMode && !isEditMode && useViewAsToggle) yellowColorFilter else null)
+        currentOnColorFilterChanged(if (inToggleMode && !isEditMode && useViewAsToggle) yellowColorFilter else null)
     }
 
     DisposableEffect(Unit) {
@@ -136,7 +144,7 @@ fun Modifier.touchListenerModifier(
     return this.pointerInput(
         isEditMode, mouseButtonsEventsCanBeInvoked,
         consumeTouchEvents, ignoreOutOfBoundsTouchEvents, useViewAsToggle,
-        sdlKeyCode, showInQuickPanel, viewRenderRule
+        sdlKeyCode
     ) {
         if (isEditMode) {
             return@pointerInput
@@ -156,16 +164,16 @@ fun Modifier.touchListenerModifier(
                                 pointerId = id
                                 if (!useViewAsToggle) {
                                     isPressed = true
-                                    onTouchDown()
+                                    currentOnTouchDown()
                                 } else {
                                     if (!inToggleMode) {
-                                        onTouchDown()
+                                        currentOnTouchDown()
                                     } else {
-                                        onTouchUp()
+                                        currentOnTouchUp()
                                     }
                                     inToggleMode = !inToggleMode
                                 }
-                                consumeCurrentPress = consumePress()
+                                consumeCurrentPress = currentConsumePress()
                             }
 
                             (changedToUp() || (isOutOfBounds(size, extendedTouchPadding) && !ignoreOutOfBoundsTouchEvents) ||
@@ -173,7 +181,7 @@ fun Modifier.touchListenerModifier(
                                 pointerId = null
                                 if (!useViewAsToggle) {
                                     isPressed = false
-                                    onTouchUp()
+                                    currentOnTouchUp()
                                 }
                             }
                         }

@@ -1,5 +1,6 @@
 package com.mobilerpgpack.phone.ui.screen.screencontrols.vanillaconquer
 
+import android.util.Log
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.vanillaconquer.VanillaConquerGames
 import com.mobilerpgpack.phone.engine.engineinfo.vanillaconquer.VanillaConquerPreferencesStorage
@@ -33,18 +34,30 @@ class EnableDragModeButton (engineType: EngineTypes,
     private val preferencesStorage : VanillaConquerPreferencesStorage by inject (
         named(EngineTypes.VanillaConquer.name))
 
-    private var jnaWasInit = false
+    private var registeredLibraryName : String? = null
+    private var nativeMethodFound = false
 
     private external fun updateRawInputState (enableRawInput : Boolean)
 
+    // The library is the game's (Tiberian Dawn or Red Alert): registered again when the game is the other one (it
+    // stayed bound to the first one's); one without the function threw UnsatisfiedLinkError on a press.
     override fun onToggleStateChanged(isActive: Boolean) {
-        if (!jnaWasInit){
-            jnaWasInit = true
-            val gameMode = preferencesStorage.activeVanillaConquerGame.value!!
-            Native.register(EnableDragModeButton::class.java, if (gameMode == VanillaConquerGames.TiberianDawn)
-                TIBERIAN_DAWN_NATIVE_LIB_NAME else RED_ALERT_NATIVE_LIB_NAME)
+        val gameMode = preferencesStorage.activeVanillaConquerGame.value!!
+        val libraryName = if (gameMode == VanillaConquerGames.TiberianDawn)
+            TIBERIAN_DAWN_NATIVE_LIB_NAME else RED_ALERT_NATIVE_LIB_NAME
+        if (registeredLibraryName != libraryName){
+            registeredLibraryName = libraryName
+            nativeMethodFound = try {
+                Native.register(EnableDragModeButton::class.java, libraryName)
+                true
+            } catch (e: Throwable) {
+                Log.e("enable_drag_mode", "updateRawInputState is not in $libraryName: $e")
+                false
+            }
         }
-        updateRawInputState(isActive)
+        if (nativeMethodFound) {
+            updateRawInputState(isActive)
+        }
         screenController?.apply { isZoomMode = isActive }
     }
 

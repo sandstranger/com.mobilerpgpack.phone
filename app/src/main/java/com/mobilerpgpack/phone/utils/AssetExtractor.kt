@@ -3,6 +3,8 @@ package com.mobilerpgpack.phone.utils
 import android.content.Context
 import com.mobilerpgpack.phone.main.KoinModulesProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -29,7 +31,19 @@ class AssetExtractor : IAssetExtractor, KoinComponent {
         assetsFinishCopyListeners.clear()
     }
 
-    override suspend fun copyAssetsContentToInternalStorage(copyForced: Boolean) {
+    // One copy at a time: a second start of it (the main activity made again while the first one copies, its view
+    // model new: loadAllAssets again) wrote the same files from two threads at once. The second one waits, then
+    // finds them copied (the saved state is set before the first one ends) unless it was forced.
+    private val copyMutex = Mutex()
+
+    override suspend fun copyAssetsContentToInternalStorage(copyForced: Boolean) = copyMutex.withLock {
+        copyAssetsContentToInternalStorageLocked(copyForced)
+    }
+
+    private suspend fun copyAssetsContentToInternalStorageLocked(copyForced: Boolean) {
+        // decided on the saved state: before the preferences are loaded these are the defaults (not copied,
+        // version 0), and the wait for them came only after the decision
+        waitUntil { !preferencesStorage.prefsWasLoaded }
         val needToCopyAssets = copyForced || !preferencesStorage.allAssetsCopied.value!! ||
                 preferencesStorage.assetsCurrentVersion.value != ASSETS_CURRENT_VERSION
         if (!needToCopyAssets) {
@@ -37,16 +51,20 @@ class AssetExtractor : IAssetExtractor, KoinComponent {
         }
         assetsCopying = true
         _assetsCopied = false
-        waitUntil { !preferencesStorage.prefsWasLoaded }
         userFolder.apply {
             mkdirs()
             withContext(Dispatchers.Main) { assetsStartedCopyListeners.invoke() }
+            var copied = false
             try {
-                copyAssetsFolderToInternalStorage(GAME_FILES_ASSETS_FOLDER, this)
+                copied = copyAssetsFolderToInternalStorage(GAME_FILES_ASSETS_FOLDER, this)
             } finally {
                 withContext(Dispatchers.Main) {
-                    preferencesStorage.setBooleanValueAsync(preferencesStorage.allAssetsCopiedPrefsKey, true)
-                    preferencesStorage.setIntValueAsync(preferencesStorage.assetsCurrentVersionPrefsKey, ASSETS_CURRENT_VERSION)
+                    // marked done only when all of it was copied: a copy that failed half way (a full storage)
+                    // was marked complete, and never copied again
+                    if (copied) {
+                        preferencesStorage.setBooleanValueAsync(preferencesStorage.allAssetsCopiedPrefsKey, true)
+                        preferencesStorage.setIntValueAsync(preferencesStorage.assetsCurrentVersionPrefsKey, ASSETS_CURRENT_VERSION)
+                    }
                     assetsFinishCopyListeners.invoke()
                 }
                 _assetsCopied = true
@@ -55,8 +73,10 @@ class AssetExtractor : IAssetExtractor, KoinComponent {
         }
     }
 
-    private fun copyAssetsFolderToInternalStorage(assetsFolder: String, destFolder: File) {
+    // false when something could not be copied
+    private fun copyAssetsFolderToInternalStorage(assetsFolder: String, destFolder: File) : Boolean {
         val assetManager = context.assets
+        var allCopied = true
         try {
             val files = assetManager.list(assetsFolder)
             if (files != null) {
@@ -70,7 +90,9 @@ class AssetExtractor : IAssetExtractor, KoinComponent {
 
                     val subFiles = assetManager.list(assetPath)
                     if (subFiles != null && subFiles.isNotEmpty()) {
-                        copyAssetsFolderToInternalStorage(assetPath, outFile)
+                        if (!copyAssetsFolderToInternalStorage(assetPath, outFile)) {
+                            allCopied = false
+                        }
                     } else {
                         assetManager.open(assetPath).use { inputStream ->
                             FileOutputStream(outFile).use { outputStream ->
@@ -82,11 +104,13 @@ class AssetExtractor : IAssetExtractor, KoinComponent {
             }
         } catch (e: IOException) {
             e.printStackTrace()
+            allCopied = false
         }
+        return allCopied
     }
 
     private companion object {
         private const val GAME_FILES_ASSETS_FOLDER = "game_files"
-        private const val ASSETS_CURRENT_VERSION = 60
+        private const val ASSETS_CURRENT_VERSION = 62
     }
 }

@@ -2,7 +2,9 @@
 #include "SDL3/SDL.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -19,11 +21,17 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-static std::mutex g_mutex;
+// Never destroyed (made with new, references to them): the blob writer thread is detached and ANGLE calls the
+// callbacks on the render thread, both still running when the process exits - exit() (the launcher's
+// exitProcess, the engines' Sys_Quit) runs the static destructors, and a mutex, string or map destroyed under a
+// thread still using it crashed the exit.
+static std::mutex &g_mutex = *new std::mutex;
 static bool g_installed = false;
-static std::string g_base_dir;
-static std::string g_namespace_dir;
-static bool g_enable_angle = false;
+static std::string &g_base_dir = *new std::string;
+static std::string &g_namespace_dir = *new std::string;
+// set from java (setAngleState), read on the render thread. (SwappyJNILayer.updateAngleState is the
+// frame pacing library's own: games-frame-pacing-release.aar, EGL.cpp)
+static std::atomic<bool> g_enable_angle{false};
 
 static std::string sanitize_namespace(const char *name) {
     std::string out;
@@ -145,7 +153,7 @@ static bool write_file_atomic(const std::string &path, const void *data, size_t 
         return false;
     }
 
-    std::remove(path.c_str());
+    // rename replaces the old file at once: removed first, a get_blob_cb in between found no file (a cache miss)
     if (std::rename(tmp.c_str(), path.c_str()) != 0) {
         std::remove(tmp.c_str());
         return false;
@@ -201,12 +209,16 @@ static bool read_file(const std::string &path, std::vector<uint8_t> &out) {
  */
 using BlobData = std::shared_ptr<const std::vector<uint8_t>>;
 
-static std::mutex g_write_mutex;
+// (never destroyed, see g_mutex)
+static std::mutex &g_write_mutex = *new std::mutex;
 // Serializes background and overflow writes so a stale queued blob cannot overwrite a newer one.
-static std::mutex g_file_write_mutex;
-static std::condition_variable g_write_cv;      // the writer waits for blobs, a shutdown for the queue to empty
-static std::deque<std::string> g_write_queue;   // paths, as set (a path set again may come twice)
-static std::unordered_map<std::string, BlobData> g_pending;     // the newest data of each path not written yet
+static std::mutex &g_file_write_mutex = *new std::mutex;
+// the writer waits for blobs, a shutdown for the queue to empty
+static std::condition_variable &g_write_cv = *new std::condition_variable;
+// paths, as set (a path set again may come twice)
+static std::deque<std::string> &g_write_queue = *new std::deque<std::string>;
+// the newest data of each path not written yet
+static std::unordered_map<std::string, BlobData> &g_pending = *new std::unordered_map<std::string, BlobData>;
 static size_t g_pending_bytes = 0;
 static bool g_writer_busy = false;
 static bool g_writer_started = false;
@@ -397,12 +409,12 @@ static EGLsizeiANDROID get_blob_cb(const void *key, EGLsizeiANDROID keySize,
 extern "C" {
 __attribute__((used)) __attribute__((visibility("default")))
 void setAngleState(bool enableAngle){
-    g_enable_angle = enableAngle;
+    g_enable_angle.store(enableAngle, std::memory_order_release);
 }
 
 __attribute__((used)) __attribute__((visibility("default")))
 bool angle_blobcache_install(const char *namespace_name) {
-    if (!g_enable_angle){
+    if (!g_enable_angle.load(std::memory_order_acquire)){
         return false;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -469,7 +481,7 @@ bool angle_blobcache_install(const char *namespace_name) {
 
 __attribute__((used)) __attribute__((visibility("default")))
 void angle_blobcache_shutdown(void) {
-    if (!g_enable_angle){
+    if (!g_enable_angle.load(std::memory_order_acquire)){
         return;
     }
     {

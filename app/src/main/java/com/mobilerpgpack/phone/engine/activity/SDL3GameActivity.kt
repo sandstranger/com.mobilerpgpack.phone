@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.enableEdgeToEdge
+import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.isResourceCorrect
 import com.mobilerpgpack.phone.engine.engineinfo.mainSharedObject
@@ -25,7 +26,7 @@ internal class SDL3GameActivity : SDLActivity(), KoinComponent {
         MainActivity.gameActivityStarted = true
         enableEdgeToEdge()
         val preferencesStorage : PreferencesStorage = get()
-        engineInfo = get (named(preferencesStorage.activeEngineString.value!!))
+        engineInfo = get (named(EngineTypes.fromName(preferencesStorage.activeEngineString.value).name))
         engineInfo.apply {
             gameResourcesFound = isResourceCorrect(this@SDL3GameActivity, onCloseDialogBox = { finish() })
             if (!gameResourcesFound) {
@@ -77,13 +78,20 @@ internal class SDL3GameActivity : SDLActivity(), KoinComponent {
         forceLandscapeOrientation()
     }
 
+    // The engine is only set up when its resources were found: without them SDL skips its onCreate and loads no
+    // library, and the engine's calls went into libraries that were not there (on its onDestroy: the ANGLE cache's
+    // shutdown, while the error dialog closed).
     override fun onLowMemory() {
         super.onLowMemory()
-        engineInfo.onNativeTrimMemory(true)
+        if (gameResourcesFound) {
+            engineInfo.onNativeTrimMemory(true)
+        }
     }
 
     override fun onDestroy() {
-        engineInfo.onDestroy()
+        if (gameResourcesFound) {
+            engineInfo.onDestroy()
+        }
         super.onDestroy()
         if (engineInfo.callExitProcessOnDestroy) {
             exitProcess(0)
@@ -105,7 +113,7 @@ internal class SDL3GameActivity : SDLActivity(), KoinComponent {
 
     @SuppressLint("MissingSuperCall", "GestureBackNavigation")
     override fun onBackPressed() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && gameResourcesFound) {
             engineInfo.onBackPressed()
         }
     }

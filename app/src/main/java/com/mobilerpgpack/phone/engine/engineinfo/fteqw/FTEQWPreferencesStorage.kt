@@ -24,10 +24,6 @@ class FTEQWPreferencesStorage : PreferencesStorage() {
     val pathToHexen2BaseDirPrefsKey = stringPreferencesKey("path_to_hexen2_base_dir")
     val pathToHexen2ModsDirPrefsKey = stringPreferencesKey("path_to_hexen2_mods_dir")
     val pathToHexen2ManifestPrefsKey = stringPreferencesKey("path_to_hexen2_manifest")
-    val pathToHalfLifePrefsKey = stringPreferencesKey("path_to_half_life1")
-    val pathToHalfLifeBaseDirPrefsKey = stringPreferencesKey("path_to_half_life1_base_dir")
-    val pathToHalfLifeModsDirPrefsKey = stringPreferencesKey("path_to_half_life1_mods_dir")
-    val pathToHalfLifeManifestPrefsKey = stringPreferencesKey("path_to_half_life1_manifest")
     val commandLineArgsPrefsKey = stringPreferencesKey("fteqw_command_line_args")
     val enableFTEQWModsPrefsKey = booleanPreferencesKey("enable_fteqw_mods")
     val enableManifestSupportPrefsKey = booleanPreferencesKey("enable_fteqw_manifest")
@@ -60,11 +56,6 @@ class FTEQWPreferencesStorage : PreferencesStorage() {
     val pathToHexen2BaseDir = getStringValue(pathToHexen2BaseDirPrefsKey)
     val pathToHexen2ModsDir = getStringValue(pathToHexen2ModsDirPrefsKey)
     val pathToHexen2Manifest = getStringValue(pathToHexen2ManifestPrefsKey)
-
-    val pathToHalfLife = getStringValue(pathToHalfLifePrefsKey)
-    val pathToHalfLifeBaseDir = getStringValue(pathToHalfLifeBaseDirPrefsKey)
-    val pathToHalfLifeModsDir = getStringValue(pathToHalfLifeModsDirPrefsKey)
-    val pathToHalfLifeManifest = getStringValue(pathToHalfLifeManifestPrefsKey)
 
     val enableFTEQWModsSupport = getBooleanValue(enableFTEQWModsPrefsKey)
     val enableManifestSupport = getBooleanValue(enableManifestSupportPrefsKey)

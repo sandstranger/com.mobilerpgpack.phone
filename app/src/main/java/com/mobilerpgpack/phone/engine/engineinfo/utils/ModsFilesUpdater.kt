@@ -5,7 +5,9 @@ import java.io.File
 class ModsFilesUpdater private constructor(private val modsModel: ModsModel){
     private fun updateFilesInModsFolder(){
         modsModel.apply {
-            if (pathToModsFolder.liveData.value.isNullOrEmpty() || !enableModsAutoUpdateInFolder.liveData.value!!){
+            // the values, not their LiveData: the model is made by whichever thread asks for it first, and set
+            // there the LiveData are published later (their !! threw at a fresh install)
+            if (pathToModsFolder.value.isNullOrEmpty() || enableModsAutoUpdateInFolder.value != true){
                 return
             }
 
@@ -13,7 +15,7 @@ class ModsFilesUpdater private constructor(private val modsModel: ModsModel){
 
             getModsFromModsFolder()?.let {
                 it.forEach { file ->
-                    if (!mods.any{mod -> mod.pathToMod.liveData.value == file.absolutePath}){
+                    if (!mods.any{mod -> mod.pathToMod.value == file.absolutePath}){
                         val mod = Mod()
                         mod.pathToMod.value = file.absolutePath
                         mods +=mod
@@ -32,7 +34,7 @@ class ModsFilesUpdater private constructor(private val modsModel: ModsModel){
 
     private fun findFilesInModsFolder(){
         modsModel.apply {
-            if (pathToModsFolder.liveData.value.isNullOrEmpty()){
+            if (pathToModsFolder.value.isNullOrEmpty()){
                 return
             }
 
@@ -56,7 +58,8 @@ class ModsFilesUpdater private constructor(private val modsModel: ModsModel){
             val modsToRemove = mutableSetOf<Mod>()
 
             mods.forEach {
-                if (!it.pathToMod.liveData.value.isNullOrEmpty() && !File(it.pathToMod.liveData.value!!).exists()){
+                val pathToMod = it.pathToMod.value
+                if (!pathToMod.isNullOrEmpty() && !File(pathToMod).exists()){
                     modsToRemove += it
                 }
             }
@@ -71,10 +74,13 @@ class ModsFilesUpdater private constructor(private val modsModel: ModsModel){
         }
     }
 
-    private fun getModsFromModsFolder () = if (modsModel.pathToModsFolder.liveData.value.isNullOrEmpty()) null else
-        File(modsModel.pathToModsFolder.liveData.value!!).listFiles()?.filter { file -> file.isMod }?.toList()
+    private fun getModsFromModsFolder () = modsModel.pathToModsFolder.value.let { folder ->
+        if (folder.isNullOrEmpty()) null else File(folder).listFiles()?.filter { file -> file.isMod }?.toList()
+    }
 
-    private val File.isMod get() = this.isFile && modsModel.allowedModsExtensions.contains(this.extension)
+    // any case of the extension: a mixed one (.Wad, .Pk3) was not found in the folder, though the file picker took it
+    private val File.isMod get() = this.isFile &&
+            modsModel.allowedModsExtensions.any { it.equals(this.extension, ignoreCase = true) }
 
     companion object{
         @Suppress("UNCHECKED_CAST")

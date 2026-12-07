@@ -44,6 +44,8 @@ import org.koin.androidx.compose.koinViewModel
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
+private const val MAX_MODS_COUNT = 256
+
 @Composable
 fun DrawModsSupport(mods: ModsModel) {
     val buttonsColors = getButtonsColors()
@@ -61,7 +63,8 @@ fun DrawModsSupport(mods: ModsModel) {
         }
         DrawHorizontalDivider()
 
-        if (enableModsSupport!!) {
+        // (its LiveData can still be empty when the model was made on another thread: the !! threw)
+        if (enableModsSupport == true) {
             DrawExportAndImportModsUI(mods)
             DrawHorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -102,13 +105,14 @@ fun DrawModsSupport(mods: ModsModel) {
 
             DrawHorizontalDivider()
 
-            val modsCount = this.modsCountAsLiveData.getComposableNullableValue()!!
+            val modsCount = this.modsCountAsLiveData.getComposableNullableValue() ?: 0
 
             EditTextItem(
                 stringResource(R.string.uzdoom_mods_count),
                 modsCount
             ) {
-                this@apply.modsCount = it.coerceAtLeast(0)
+                // a number typed by mistake (99999) made that many mods, one save each: the app froze
+                this@apply.modsCount = it.coerceIn(0, MAX_MODS_COUNT)
             }
 
             DrawHorizontalDivider()
@@ -216,7 +220,7 @@ private fun DrawExportAndImportModsUI (modsModel: ModsModel){
     val modsExporterViewModel : ModsExporterViewModel = koinViewModel ()
     modsModel.apply {
         val allowedModsTypesExtensions = retain { listOf("json") }
-        val modsCount = this.modsCountAsLiveData.getComposableNullableValue()!!
+        val modsCount = this.modsCountAsLiveData.getComposableNullableValue() ?: 0
         val createFileLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.CreateDocument( "application/json")
         ) { uri: Uri? ->

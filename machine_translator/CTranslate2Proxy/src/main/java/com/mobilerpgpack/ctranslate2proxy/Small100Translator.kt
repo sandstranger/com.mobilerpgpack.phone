@@ -9,7 +9,7 @@ class Small100Translator(private val modelFile: String, private val spmFile: Str
 
     private external fun translateFromJni(text: String,
                                           sentences : List<String>,
-                                          targetLocale: String): String
+                                          targetLocale: String): String?
 
     private external fun releaseFromJni()
 
@@ -23,7 +23,7 @@ class Small100Translator(private val modelFile: String, private val spmFile: Str
         text: String,
         sourceLocale: String,
         targetLocale: String
-    ): String {
+    ): String? {
         synchronized(lockObject) {
             if (text.isEmpty()){
                 return text

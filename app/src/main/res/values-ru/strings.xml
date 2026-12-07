@@ -51,12 +51,13 @@
     <string name="show_in_quick_panel">Отображать в панели быстрого доступа</string>
     <string name="always_show_keyboard_button">Всегда показывать экранную кнопку клавиатуры, даже если экранное управление отключено</string>
     <string name="block_touch_camera_events">Блокировать тачскрин, когда активен джойстик для управления тачем</string>
-    <string name="path_to_uzdoom_wad_file">Путь к главному файлу для UZDoom</string>
+    <string name="path_to_uzdoom_wad_file">Путь к главному файлу для UZDoom (IWAD игры на движке Doom или Selaco.ipk3 для Selaco)</string>
     <string name="path_to_mods_folder">Путь к папке с модами. Это перезапишет текущую историю модов</string>
     <string name="enable_mods_autoupdate">Включить автоматическое обновление модов при запуске приложения, если папка с модами выбрана</string>
     <string name="uzdoom_rendering_api">Рендер</string>
     <string name="uzdoom_rendering_gles_version">Версия OpenGL ES</string>
     <string name="uzdoom_enable_light_shaders">Включить легкие шейдеры</string>
+    <string name="uzdoom_force_etc2_textures">Сжимать текстуры в ETC2 (в 4 раза меньше памяти; DXT-текстуры, например Selaco, на GPU без DXT всё равно переводятся в ETC2)</string>
     <string name="uzdoom_autoload_widescreen">Автозагрузка поддержки широкоэкранных режимов</string>
     <string name="uzdoom_autoload_brightmaps">Автозагрузка карт освещения</string>
     <string name="uzdoom_autoload_lights">Автозагрузка освещения</string>
@@ -295,10 +296,6 @@
     <string name="path_to_hexen2_base_dir">Путь к базовому каталогу Hexen II</string>
     <string name="path_to_hexen2_mods_dir">Путь к каталогу модификаций Hexen II</string>
     <string name="path_to_hexen2_manifest">Путь к манифесту Hexen II (.fmf)</string>
-    <string name="path_to_halflife_root_dir">Путь к корневому каталогу Half-Life 1</string>
-    <string name="path_to_halflife_base_dir">Путь к базовому каталогу Half-Life 1</string>
-    <string name="path_to_halflife_mods_dir">Путь к каталогу модификаций Half-Life 1</string>
-    <string name="path_to_halflife_manifest">Путь к манифесту Half-Life 1 (.fmf)</string>
     <string name="enable_fteqw_manifest_support">Включить поддержку пользовательских манифестов (.fmf)</string>
     <string name="fteqw_game">Активная игра FTEQW</string>
     <string name="custom_game_directory">Имя каталога пользовательской игры</string>

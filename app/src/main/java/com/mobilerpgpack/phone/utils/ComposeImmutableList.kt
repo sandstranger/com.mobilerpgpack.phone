@@ -1,5 +1,6 @@
 package com.mobilerpgpack.phone.utils
 
+import android.os.Looper
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import kotlinx.serialization.Serializable
@@ -24,8 +25,10 @@ class ComposeImmutableList <T> () {
     @Transient
     private var wasInit = false
 
+    // Made with the list (declared after it, so a decoded list is already there). It used to be set in the init
+    // block, which threw off the main thread when a model was decoded there.
     @Transient
-    private val _composeList = MutableLiveData(emptyList<T>())
+    private val _composeList = MutableLiveData(_sourceList.toList())
 
     val sourceList get() = _sourceList
 
@@ -37,7 +40,7 @@ class ComposeImmutableList <T> () {
         get() = _count.value!!
         set(value) {
             _count.value = value
-            _composeList.value = _sourceList.let {
+            publish(_sourceList.let {
                 if (value == 0) {
                     it.clear()
                 } else {
@@ -46,12 +49,11 @@ class ComposeImmutableList <T> () {
                     }
                 }
                 it.toList()
-            }
+            })
             onCountValueChanged?.invoke()
         }
 
     init {
-        _composeList.value = _sourceList.toList()
         _count.value ?: run { _count.value = 0 }
     }
 
@@ -64,6 +66,15 @@ class ComposeImmutableList <T> () {
     }
 
     fun updateComposeList () {
-        _composeList.value = _sourceList.toList()
+        publish(_sourceList.toList())
+    }
+
+    // set on the main thread, posted there from any other thread (setValue threw)
+    private fun publish(list: List<T>) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            _composeList.value = list
+        } else {
+            _composeList.postValue(list)
+        }
     }
 }

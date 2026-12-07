@@ -15,11 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -150,7 +147,8 @@ abstract class EngineInfo(
         }
 
     override val pathToResourceIsCorrect: Boolean get() = pathToResourceExists &&
-            (requiredResourceExtensions.isEmpty() || requiredResourceExtensions.any { pathToResource.endsWith(it) })
+            (requiredResourceExtensions.isEmpty() ||
+                    requiredResourceExtensions.any { pathToResource.endsWith(it, ignoreCase = true) })
 
     override val requiredResourceExtensions = emptyList<String>()
 
@@ -171,30 +169,14 @@ abstract class EngineInfo(
 
     final override val touchFullScreenModeCanBeUsed: Boolean = false
 
+    // The user's command line, then the launcher's own arguments. A user line with a "-" in it (every switch:
+    // "-warp 1", "-skill 4") was dropped whole, only "+set ..." lines reached the engine. The user's come first:
+    // the engines take the first of a switch given twice (an -iwad of the user's over the launcher's). Not made
+    // distinct: that broke pairs ("-file a -file b" lost its second -file).
     final override val commandLineArgs: Array<String>
         get() {
-            commandLineParams.apply {
-                if (isEmpty() || contains("-")) {
-                    return customCommandLineArgs.toTypedArray()
-                }
-
-                return try {
-                    mutableListOf<String>().run {
-                        this@apply.split(" ".toRegex()).forEach {
-                            it.trim().also { trimmedString ->
-                                if (trimmedString.isNotBlank() && trimmedString.isNotEmpty()) {
-                                    this += trimmedString
-                                }
-                            }
-                        }
-                        this += customCommandLineArgs
-                        distinct()
-                        toTypedArray()
-                    }
-                } catch (_: Exception) {
-                    emptyArray()
-                }
-            }
+            val userArgs = commandLineParams.split(whitespaceRegex).filter { it.isNotEmpty() }
+            return (userArgs + customCommandLineArgs).toTypedArray()
         }
 
     override fun onNativeLibrariesLoadedBeforeStart() {
@@ -419,15 +401,17 @@ abstract class EngineInfo(
         }
     }
 
+    // "WxH", "WXH", "W×H" or "W:H", both above 0 (a 0 made the resolution 0 wide or high, and an aspect ratio of x:0
+    // infinite). Only a lowercase x was taken: "16:9", the aspect ratio's own hint in the Chinese strings, and
+    // "1920X1080" were dropped without a word, the game run at the screen's own.
     private fun parseString(input: String): Pair<Int, Int>? {
-        if (input.isNotEmpty() && input.contains(RESOLUTION_DELIMITER)) {
-            try {
-                val array = input.trim().split(RESOLUTION_DELIMITER)
-                return Integer.parseInt(array[0]) to Integer.parseInt(array[1])
-            } catch (_: Exception) {
-            }
+        val parts = input.trim().split('x', 'X', '×', ':')
+        if (parts.size != 2) {
+            return null
         }
-        return null
+        val first = parts[0].trim().toIntOrNull() ?: return null
+        val second = parts[1].trim().toIntOrNull() ?: return null
+        return if (first > 0 && second > 0) first to second else null
     }
 
     private fun setScreenResolution(savedScreenResolution: String): Boolean {
@@ -443,14 +427,19 @@ abstract class EngineInfo(
     @SuppressLint("CoroutineCreationDuringComposition")
     @Composable
     private fun AutoMouseModeComposable(binding : GameLayoutBinding) {
-        var isMouseShown by remember { mutableStateOf(isMouseShown()) }
         DisposableEffect(Unit) {
             val choreographer = Choreographer.getInstance()
             val frameCallback = object : Choreographer.FrameCallback {
+                // the cursor's state is pushed out when it changes (the first frame included), not every frame
+                private var lastShown : Boolean? = null
+
                 override fun doFrame(frameTimeNanos: Long) {
-                    isMouseShown = isMouseShown()
-                    isCursorVisible.value = isMouseShown
-                    binding.mouseOverlayUI.visibility = if(isCursorVisible.value!!) View.VISIBLE else View.GONE
+                    val shown = isMouseShown()
+                    if (shown != lastShown) {
+                        lastShown = shown
+                        isCursorVisible.value = shown
+                        binding.mouseOverlayUI.visibility = if (shown) View.VISIBLE else View.GONE
+                    }
                     choreographer.postFrameCallback(this)
                 }
             }
@@ -486,7 +475,7 @@ abstract class EngineInfo(
     }
 
     protected companion object {
-        private const val RESOLUTION_DELIMITER = "x"
+        private val whitespaceRegex = Regex("\\s+")
         const val GLES_320_VERSION = 320
         const val GLES_310_VERSION = 310
         const val GLES_300_VERSION = 300

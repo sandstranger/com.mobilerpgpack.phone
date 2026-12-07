@@ -35,6 +35,10 @@ internal class SettingsScreenViewModel : ViewModel(), KoinComponent {
 
     val allAssetsCopied = MutableLiveData (true)
 
+    // kept to be removed again: the extractor is a single for the process and called every view model it had
+    private val onAssetsStartedCopy: () -> Unit = { allAssetsCopied.value = false }
+    private val onAssetsFinishCopy: () -> Unit = { allAssetsCopied.value = true }
+
     fun initialize (){
         if (wasInit){
             return
@@ -42,9 +46,17 @@ internal class SettingsScreenViewModel : ViewModel(), KoinComponent {
         wasInit = true
         assetsExtractor.apply {
             allAssetsCopied.value = assetsCopied
-            assetsStartedCopyListeners += { allAssetsCopied.value = false }
-            assetsFinishCopyListeners += { allAssetsCopied.value = true }
+            assetsStartedCopyListeners += onAssetsStartedCopy
+            assetsFinishCopyListeners += onAssetsFinishCopy
         }
+    }
+
+    override fun onCleared() {
+        assetsExtractor.apply {
+            assetsStartedCopyListeners -= onAssetsStartedCopy
+            assetsFinishCopyListeners -= onAssetsFinishCopy
+        }
+        super.onCleared()
     }
 
     fun onResetResourcesClicked(){
@@ -70,9 +82,13 @@ internal class SettingsScreenViewModel : ViewModel(), KoinComponent {
         contentCopied = false
         allAssetsCopied.value = false
         scope.launch {
-            copyFolder(sourceFolder, rootUserDirectory)
-            contentCopied = true
-            allAssetsCopied.postValue(true)
+            // the progress dialog closed whatever happened: a copy that threw left it up for good
+            try {
+                copyFolder(sourceFolder, rootUserDirectory)
+            } finally {
+                contentCopied = true
+                allAssetsCopied.postValue(true)
+            }
         }
     }
 

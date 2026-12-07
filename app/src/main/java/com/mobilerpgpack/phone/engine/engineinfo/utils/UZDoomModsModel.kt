@@ -64,18 +64,14 @@ class UZDoomModsModel : ModsModel() {
     }
 }
 
-val UZDoomModsModel.playingRecordsFileCanBeUsed get() =
-    enableDemoPlayingSupport.liveData.value!! && !this.pathToDemoFile
-        .liveData.value.isNullOrEmpty() && File(pathToDemoFile.liveData.value!!).exists()
+// The values themselves, not their LiveData (published later when set on another thread: their !! threw)
+private fun fileCanBeUsed(enabled: MutableValue<Boolean>, path: MutableValue<String>) =
+    enabled.value == true && path.value.let { !it.isNullOrEmpty() && File(it).exists() }
 
-val UZDoomModsModel.xlatFileCanBeUsed get() =
-    this.enableXLatSupport.liveData.value!! && !this.pathToXLatFile.liveData.value.isNullOrEmpty() &&
-            File(pathToXLatFile.liveData.value!!).exists()
+val UZDoomModsModel.playingRecordsFileCanBeUsed get() = fileCanBeUsed(enableDemoPlayingSupport, pathToDemoFile)
 
-val UZDoomModsModel.behFileCanBeUsed get() =
-    this.enableBehSupport.liveData.value!! && !
-    this.pathToBehFile.liveData.value.isNullOrEmpty() && File(pathToBehFile.liveData.value!!).exists()
+val UZDoomModsModel.xlatFileCanBeUsed get() = fileCanBeUsed(enableXLatSupport, pathToXLatFile)
 
-val UZDoomModsModel.dehFileCanBeUsed get() =
-    this.enableDehSupport.liveData.value!! && !this.pathToDehFile.liveData.value.isNullOrEmpty() &&
-            File(pathToDehFile.liveData.value!!).exists()
+val UZDoomModsModel.behFileCanBeUsed get() = fileCanBeUsed(enableBehSupport, pathToBehFile)
+
+val UZDoomModsModel.dehFileCanBeUsed get() = fileCanBeUsed(enableDehSupport, pathToDehFile)

@@ -10,6 +10,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.LiveData
 import com.mobilerpgpack.phone.ui.items.EditTextItem
+import com.mobilerpgpack.phone.ui.items.parseFloatInput
+import com.mobilerpgpack.phone.ui.items.parseIntInput
+import com.mobilerpgpack.phone.ui.items.parseLongInput
 import com.mobilerpgpack.phone.utils.PreferencesStorage
 import com.mobilerpgpack.phone.utils.getComposableValue
 import org.koin.compose.koinInject
@@ -74,7 +77,7 @@ private fun EditTextPreferenceItem(
     val key = rememberSaveable(key) { key }
     val stringValue = rememberSaveable (value) { value.toString() }
     EditTextPreferenceItem(title, stringValue, "", hint,KeyboardType.Number){
-        val newValue = it.toIntOrNull() ?: 0
+        val newValue = it.parseIntInput() ?: return@EditTextPreferenceItem
         if (key.isNotEmpty()){
             preferencesStorage.setIntValue(key, newValue)
         }
@@ -94,7 +97,7 @@ private fun EditTextPreferenceItem(
     val key = rememberSaveable(key) { key }
     val stringValue = rememberSaveable (value) { value.toString() }
     EditTextPreferenceItem(title, stringValue, "", hint,KeyboardType.Number){
-        val newValue = it.toLongOrNull() ?: 0
+        val newValue = it.parseLongInput() ?: return@EditTextPreferenceItem
         if (key.isNotEmpty()){
             preferencesStorage.setLongValue(key, newValue)
         }
@@ -114,7 +117,7 @@ private fun EditTextPreferenceItem(
     val key = rememberSaveable(key) { key }
     val stringValue = rememberSaveable (value) { value.toString() }
     EditTextPreferenceItem(title, stringValue, "", hint, KeyboardType.Decimal){
-        val newValue = it.toFloatOrNull() ?: 0f
+        val newValue = it.parseFloatInput() ?: return@EditTextPreferenceItem
         if (key.isNotEmpty()){
             preferencesStorage.setFloatValue(key,newValue)
         }

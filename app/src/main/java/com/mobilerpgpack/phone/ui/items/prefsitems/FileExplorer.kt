@@ -105,7 +105,8 @@ fun RequestPath(explorerItemTitle: String,
                      fileExplorerViewModel.storageChooser = null
                      if (path.isNotEmpty()) {
                          if (requestMode == RequestPathMode.File &&
-                             requiredFileExtensions.isNotEmpty() && requiredFileExtensions.all { !path.endsWith(it) }){
+                             requiredFileExtensions.isNotEmpty() &&
+                             requiredFileExtensions.none { path.endsWith(it, ignoreCase = true) }){
                              errorMessageToShow = activity.getString(R.string.file_extension_not_correct_error,
                                  requiredFileExtensions.joinToString(" "))
                              showErrorDialogBox = true

@@ -1,6 +1,7 @@
 package com.mobilerpgpack.phone.engine.engineinfo.widelands
 
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import com.mobilerpgpack.phone.engine.engineinfo.widelands.WidelandsEngineInfo.Companion.WIDELANDS_FILES_CONTENT_CURRENT_VERSION
@@ -13,6 +14,7 @@ import com.mobilerpgpack.phone.utils.unzipArchive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
@@ -20,6 +22,7 @@ import org.koin.core.component.inject
 import org.koin.core.parameter.parametersOf
 import org.koin.core.qualifier.named
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 
 class WidelandsViewModel : ViewModel(), KoinComponent {
     private val context : Context by inject()
@@ -46,9 +49,15 @@ class WidelandsViewModel : ViewModel(), KoinComponent {
             return
         }
         isLoading.value = true
-        if (downloadJob == null || downloadJob!!.isCompleted || downloadJob!!.isCancelled) {
+        // downloadJob is the UI thread's only (its end is handled there too). A job cancelled and still ending
+        // (cancellation waits for the download's next read) is waited for: both wrote data.zip, and the
+        // cancelled one deleted it under the new one at its end
+        if (downloadJob?.isActive != true) {
+            val previousJob = downloadJob
             downloadJob = scope.launch {
+                val job = coroutineContext[Job]
                 try {
+                    previousJob?.join()
                     downloadProgress.postValue("")
                     downloader.download(ZIP_FILE_ID, zipFile){
                         downloadProgress.postValue(it)
@@ -67,9 +76,22 @@ class WidelandsViewModel : ViewModel(), KoinComponent {
                         }
                     }
                 }
+                catch (e: CancellationException) {
+                    throw e
+                }
+                // the network gone mid-download (or a full storage while unpacking) threw out of the launch:
+                // the app crashed. Nothing is marked downloaded, the download can be started again
+                catch (e: Exception) {
+                    Log.e(TAG, "Widelands data download failed", e)
+                    zipFile.delete()
+                }
                 finally {
-                    isLoading.postValue(false)
-                    downloadJob = null
+                    // only this job's own state: a cancelled one ending late cleared the next one's
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (downloadJob === job) {
+                            isLoading.value = false
+                        }
+                    }
                 }
             }
         }
@@ -77,11 +99,19 @@ class WidelandsViewModel : ViewModel(), KoinComponent {
 
     fun cancelDownload() {
         isLoading.value = false
+        // kept: the next download waits for it to end
         downloadJob?.cancel()
-        downloadJob = null
+    }
+
+    // The screen gone (the activity finished): its download ends with it. It went on in the app's background scope,
+    // and the next screen's view model, knowing nothing of it, started another one into the same data.zip.
+    override fun onCleared() {
+        cancelDownload()
+        super.onCleared()
     }
 
     private companion object {
+        const val TAG = "WidelandsDownload"
         const val ZIP_FILE_ID = "1lrYm6t6bf6kpavxaEZUBbWOOezuYpKl7"
         const val ZIP_FILE_SHA256 = "9ca3d79b0560ecee7b361b76d431567f23f6366126aeb52398273da4719a57ab"
     }

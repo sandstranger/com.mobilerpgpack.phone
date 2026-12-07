@@ -60,6 +60,7 @@ import com.mobilerpgpack.phone.engine.engineinfo.uzdoom.UZDoomComposeSettingsVie
 import com.mobilerpgpack.phone.engine.engineinfo.uzdoom.UZDoomEngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.uzdoom.UZDoomEngineVersions
 import com.mobilerpgpack.phone.engine.engineinfo.uzdoom.UZDoomPreferenceStorage
+import com.mobilerpgpack.phone.engine.engineinfo.uzdoom.SelacoIWad
 import com.mobilerpgpack.phone.engine.engineinfo.vanillaconquer.VanillaConquerComposeSettings
 import com.mobilerpgpack.phone.engine.engineinfo.vanillaconquer.VanillaConquerEngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.vanillaconquer.VanillaConquerGames
@@ -102,8 +103,11 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.psyDoo
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.psyDoomOnScreenStickControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.uzDoomAbsoluteTouchControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.uzDoomOnScreenStickControlsLayout
+import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.isUZDoomViewForGame
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.wolfensteinRpgLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.fteQWOnScreenStickControlsLayout
+import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.FTEQWControlsGame
+import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.isFTEQWViewForGame
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.perfectDarkAbsoluteTouchControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.perfectDarkOnScreenStickControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.vanillaConquerOnScreenStickControlsLayout
@@ -283,7 +287,9 @@ class KoinModulesProvider(private val context: Context) : KoinComponent  {
 
         single <ITranslationModel> {
             val preferencesStorage : PreferencesStorage = get ()
-            var activeTranslationModelType = enumValueOf<TranslationType>(preferencesStorage.translationModelType.value!!)
+            // a saved model name that is no model (removed from the app) threw on every start: the default is used
+            val activeTranslationModelType = TranslationType.entries.firstOrNull {
+                it.name == preferencesStorage.translationModelType.value } ?: TranslationType.DefaultTranslationType
             get<Map<TranslationType, ITranslationModel>>()[activeTranslationModelType]!! }
             .withOptions {
             named(ACTIVE_TRANSLATION_MODEL_KEY)
@@ -463,9 +469,14 @@ class KoinModulesProvider(private val context: Context) : KoinComponent  {
             bind<UZDoomPreferenceStorage>()
         }
 
-        single<ControlsProvider> { ControlsProvider(EngineTypes.UZDoom, hashMapOf(
-            ControlsType.AbsoluteTouchControls to uzDoomAbsoluteTouchControlsLayout,
-            ControlsType.OnScreenStick to uzDoomOnScreenStickControlsLayout)) }.withOptions {
+        single<ControlsProvider> {
+            val uzDoomPrefsStorage : UZDoomPreferenceStorage = get(named(EngineTypes.UZDoom.toString()))
+            // Selaco's buttons with its IWAD, the Doom games' with theirs (UzDoomControlsLayout.kt)
+            ControlsProvider(EngineTypes.UZDoom, hashMapOf(
+                ControlsType.AbsoluteTouchControls to uzDoomAbsoluteTouchControlsLayout,
+                ControlsType.OnScreenStick to uzDoomOnScreenStickControlsLayout)) { view ->
+                isUZDoomViewForGame(view, SelacoIWad.isSelaco(uzDoomPrefsStorage.pathToUZDoomIWadFile.value))
+            } }.withOptions {
             named(EngineTypes.UZDoom.name) }
 
         single { arrayOf(SDL3_NATIVE_LIB_NAME,
@@ -564,7 +575,6 @@ class KoinModulesProvider(private val context: Context) : KoinComponent  {
         }.withOptions { bind<Collection<SettingScreen>>() }
 
         viewModel { PsyDoomComposeSettingsViewModel().also { it.initialize() } }
-        singleOf(::PsyDoomMoreSettingsScreen).bind()
         single <ModsModel> { PsyDoomModsModel.load().updateFiles() }.withOptions {
             named(EngineTypes.PsyDoom.toString())
         }
@@ -653,8 +663,14 @@ class KoinModulesProvider(private val context: Context) : KoinComponent  {
     }
 
     private val fteQWKoinModule = module {
-        single<ControlsProvider> { ControlsProvider(EngineTypes.FTEQW, hashMapOf(
-            ControlsType.OnScreenStick to fteQWOnScreenStickControlsLayout)) }.withOptions {
+        single<ControlsProvider> {
+            val fteQWPrefsStorage : FTEQWPreferencesStorage = get(named(EngineTypes.FTEQW.name))
+            // the buttons of the game chosen now (FTEQWControlsLayout.kt)
+            ControlsProvider(EngineTypes.FTEQW, hashMapOf(
+                ControlsType.OnScreenStick to fteQWOnScreenStickControlsLayout)) { view ->
+                isFTEQWViewForGame(view, FTEQWControlsGame.from(fteQWPrefsStorage.activeFTEQWGame.value!!,
+                    fteQWPrefsStorage.quake2GameType.value!!))
+            } }.withOptions {
             named(EngineTypes.FTEQW.name) }
 
         singleOf(::FTEQWPreferencesStorage)

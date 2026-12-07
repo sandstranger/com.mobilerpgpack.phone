@@ -21,10 +21,13 @@ abstract class SDLKeyboard : KoinComponent, KeyboardListener, ExpandableStateLis
     private var keyboardView : CustomisedKeyboardView? = null
     private val keyCodesProvider : IKeyCodesProvider by inject ()
 
+    // A single for the process: a game activity started again (engines that do not end the process with the
+    // activity) brings new views, which it must use - it kept the first activity's, gone, and showed nothing.
     fun initialize(keyboardInputField : EditText, keyboardView : CustomisedKeyboardView){
-        if (this.keyboardInputField==null || this.keyboardView==null){
+        if (this.keyboardInputField !== keyboardInputField || this.keyboardView !== keyboardView){
             this.keyboardInputField = keyboardInputField
             this.keyboardView = keyboardView
+            wasInit = false	//set up again on these views when shown
         }
     }
 

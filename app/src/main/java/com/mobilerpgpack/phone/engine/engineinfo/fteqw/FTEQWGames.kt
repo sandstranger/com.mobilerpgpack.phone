@@ -4,8 +4,6 @@ package com.mobilerpgpack.phone.engine.engineinfo.fteqw
 enum class FTEQWGames (val commandLineArg : String, val attackWithLeftMouseButton : Boolean = false) {
     Quake ("-quake"),
     Quake2 ("-quake2"),
-    Quake3("-quake3"),
     Hexen2 ("-hexen2"),
-    CustomGame("", attackWithLeftMouseButton = true),
-    HalfLife ("-halflife", attackWithLeftMouseButton = true)
+    CustomGame("", attackWithLeftMouseButton = true)
 }

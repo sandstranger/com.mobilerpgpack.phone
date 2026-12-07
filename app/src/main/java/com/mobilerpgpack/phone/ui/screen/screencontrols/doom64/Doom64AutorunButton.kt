@@ -1,5 +1,6 @@
 package com.mobilerpgpack.phone.ui.screen.screencontrols.doom64
 
+import android.util.Log
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineInfo
 import com.mobilerpgpack.phone.ui.screen.screencontrols.ControlsType
@@ -36,19 +37,30 @@ class Doom64AutorunButton (engineType: EngineTypes,
         consumeTouchEventsByDefault, ignoreOutOfBoundsTouchEvents, showInQuickPanel), KoinComponent {
 
     private val preferencesStorage : PreferencesStorage by inject ()
+    private var registeredLibraryName : String? = null
     private var autoRunNativeMethodFound = false
 
     private external fun OnAutoRunStateChanged(enableAutorun : Boolean)
 
+    // Registered again when the engine's library is another one (both Doom 64 ports have this button); a library
+    // without the function made Native.register throw UnsatisfiedLinkError on a press: then the button does nothing.
     override fun onToggleStateChanged(isActive: Boolean) {
-        if (!autoRunNativeMethodFound){
-            autoRunNativeMethodFound = true
-            val mainEngineLibName = preferencesStorage.let {
-                get <IEngineInfo> (named(it.activeEngineString.value!!)).mainLibraryName
-            }
-            Native.register(Doom64AutorunButton::class.java, mainEngineLibName)
+        val mainEngineLibName = preferencesStorage.let {
+            get <IEngineInfo> (named(it.activeEngineString.value!!)).mainLibraryName
         }
-        OnAutoRunStateChanged (isActive)
+        if (registeredLibraryName != mainEngineLibName){
+            registeredLibraryName = mainEngineLibName
+            autoRunNativeMethodFound = try {
+                Native.register(Doom64AutorunButton::class.java, mainEngineLibName)
+                true
+            } catch (e: Throwable) {
+                Log.e(AUTORUN_BUTTON_ID, "OnAutoRunStateChanged is not in $mainEngineLibName: $e")
+                false
+            }
+        }
+        if (autoRunNativeMethodFound) {
+            OnAutoRunStateChanged (isActive)
+        }
     }
 
     private companion object{
