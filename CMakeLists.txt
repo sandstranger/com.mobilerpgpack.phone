@@ -401,6 +401,7 @@ add_subdirectory("${APP_ROOT_DIR}/fteqw")
 add_subdirectory("${APP_ROOT_DIR}/widelands")
 add_subdirectory("${APP_ROOT_DIR}/Vanilla-Conquer")
 add_subdirectory("${APP_ROOT_DIR}/Classic-RBDOOM-3-BFG/neo")
+add_subdirectory("${APP_ROOT_DIR}/daikatana-restoration-project")
 
 set(ROM_CONFIGS jpn-final ntsc-final pal-final)
 

@@ -14,6 +14,9 @@ import com.mobilerpgpack.phone.engine.engineinfo.arxlibertatis.ArxLibertatisEngi
 import com.mobilerpgpack.phone.engine.engineinfo.arxlibertatis.ArxLibertatisPreferenceStorage
 import com.mobilerpgpack.phone.engine.engineinfo.arxlibertatis.ui.ArxLibertatisComposeSettings
 import com.mobilerpgpack.phone.engine.engineinfo.arxlibertatis.ui.ArxLibertatisComposeSettingsViewModel
+import com.mobilerpgpack.phone.engine.engineinfo.daikatana.DaikatanaComposeSettings
+import com.mobilerpgpack.phone.engine.engineinfo.daikatana.DaikatanaEngineInfo
+import com.mobilerpgpack.phone.engine.engineinfo.daikatana.DaikatanaPreferencesStorage
 import com.mobilerpgpack.phone.engine.engineinfo.doom64.Doom64ComposeSettings
 import com.mobilerpgpack.phone.engine.engineinfo.doom64.Doom64EngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.doom64.Doom64EnhancedEngineInfo
@@ -94,6 +97,7 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.ControlsProvider
 import com.mobilerpgpack.phone.ui.screen.screencontrols.ControlsType
 import com.mobilerpgpack.phone.ui.screen.screencontrols.IScreenController
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.arxLibertatisOnScreenStickControlsLayout
+import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.daikatanaOnScreenStickControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.doom2RPGControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.doom64AbsoluteTouchControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.doom64OnScreenStickControlsLayout
@@ -820,12 +824,39 @@ class KoinModulesProvider(private val context: Context) : KoinComponent  {
         singleOf(::DoomBFAGraphicsScreen).bind()
     }
 
+    private val daikatanaKoinModule = module {
+        val engineName = EngineTypes.Daikatana.name
+        single<ControlsProvider> { ControlsProvider(EngineTypes.Daikatana, hashMapOf(
+            ControlsType.OnScreenStick to daikatanaOnScreenStickControlsLayout)) }.withOptions {
+            named(engineName) }
+        singleOf<DaikatanaPreferencesStorage>(::DaikatanaPreferencesStorage).withOptions {
+            named(engineName)
+        }
+        single {
+            // the libraries the game loads as its DLLs (dk_physics, dk_world, dk_weapons, dk_ref_gl, dk_audio)
+            // are opened by the engine itself
+            val allLibs = arrayOf(SDL3_NATIVE_LIB_NAME,
+                ANDROID_GRAPHICS_LAYER_NATIVE_LIB_NAME,
+                DAIKATANA_PLATFORM_LIB,
+                DAIKATANA_MAIN_ENGINE_LIB,
+            )
+            DaikatanaEngineInfo(DAIKATANA_MAIN_ENGINE_LIB, allLibs)
+        }.withOptions {
+            named(engineName)
+            bind<IEngineInfo>()
+        }
+        singleOf(::DaikatanaComposeSettings).withOptions {
+            named(engineName)
+            bind<IEngineUIController>()
+        }
+    }
+
     init {
         allModules = listOf(mainModule,httpModule,translationModule,
             composeModule, doomRpgSeriesModule, doom64RegisterModule,
             psyDoomRegisterModule,uZDoomRegisterModule, perfectDarkKoinModule,
             arxLibertatisKoinModule, fteQWKoinModule,widelandsKoinModule,
-            vanillaConquerKoinModule,doomBFAKoinModule)
+            vanillaConquerKoinModule,doomBFAKoinModule,daikatanaKoinModule)
     }
 
     companion object{

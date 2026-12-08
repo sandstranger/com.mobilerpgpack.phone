@@ -13,7 +13,8 @@ enum class EngineTypes {
     FTEQW,
     Widelands,
     VanillaConquer,
-    Classic_RBDOOM_3_BFG;
+    Classic_RBDOOM_3_BFG,
+    Daikatana;
 
     companion object{
         val DefaultActiveEngine = WolfensteinRpg

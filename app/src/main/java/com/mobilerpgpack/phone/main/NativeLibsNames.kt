@@ -23,6 +23,12 @@ const val ARX_LIBERTATIS_MAIN_ENGINE_LIB  = "arx"
 
 const val DOOM_BFA_MAIN_LIB = "DoomBFA"
 
+const val DAIKATANA_MAIN_ENGINE_LIB = "daikatana"
+
+// the Win32 functions and the launcher's settings, shared by the game and the libraries it loads as its DLLs
+// (libdk_physics, libdk_world, libdk_weapons, libdk_ref_gl, libdk_audio: dlopen'ed by the engine itself)
+const val DAIKATANA_PLATFORM_LIB = "dk_platform"
+
 const val FTEQW_MAIN_ENGINE_LIB = "ftedroid"
 
 const val WIDELANDS_MAIN_ENGINE_LIB = "widelands"

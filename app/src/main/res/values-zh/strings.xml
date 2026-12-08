@@ -383,4 +383,5 @@
     <string name="doom64_coop_no_monsters">无怪物</string>
     <string name="doom64_coop_friendly_fire">允许误伤队友</string>
     <string name="doom64_coop_keep_items">重生时保留物品</string>
+    <string name="path_to_daikatana_resources">Daikatana 文件夹路径（包含 \"data\" 的文件夹）</string>
 </resources>

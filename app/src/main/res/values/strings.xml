@@ -385,4 +385,5 @@
     <string name="doom64_coop_no_monsters">No monsters</string>
     <string name="doom64_coop_friendly_fire">Allow friendly fire</string>
     <string name="doom64_coop_keep_items">Keep items on respawn</string>
+    <string name="path_to_daikatana_resources">Path to the Daikatana folder (the one with \"data\")</string>
     </resources>

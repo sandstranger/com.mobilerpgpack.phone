@@ -383,4 +383,5 @@
     <string name="doom64_coop_no_monsters">Без монстров</string>
     <string name="doom64_coop_friendly_fire">Разрешить огонь по своим</string>
     <string name="doom64_coop_keep_items">Сохранять предметы после возрождения</string>
+    <string name="path_to_daikatana_resources">Путь к папке Daikatana (в которой лежит \"data\")</string>
     </resources>
