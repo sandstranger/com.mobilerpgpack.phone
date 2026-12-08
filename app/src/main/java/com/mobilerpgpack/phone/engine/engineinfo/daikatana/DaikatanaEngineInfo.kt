@@ -20,12 +20,19 @@ class DaikatanaEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     override val loadGL4ES = true
     override val supportRenderChanges = true
 
+    // libdaikatana.so: whether a menu is open (the menus are driven by the mouse)
+    private external fun MouseCursorCanBeDrawn() : Boolean
     // libdk_platform.so (a dependency of the main library, found through it)
     private external fun setPathToResources(pathToResources: String)
+    // with the on-screen controls the game reads only their virtual gamepad, without them the real pads
+    private external fun updateOnScreenControlsState(onScreenControlsActive : Boolean)
 
     override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
         Native.register(DaikatanaEngineInfo::class.java, mainLibraryName)
         setPathToResources(pathToResource)
+        updateOnScreenControlsState(!preferencesStorage.hideScreenControls.value!!)
     }
+
+    override fun isMouseShown() = MouseCursorCanBeDrawn()
 }
