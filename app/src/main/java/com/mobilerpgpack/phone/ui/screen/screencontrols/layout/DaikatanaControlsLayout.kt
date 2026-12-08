@@ -16,10 +16,12 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3MouseWheelButto
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3OnScreenStick
 
 // Daikatana's on-screen controls. The sticks are the launcher's virtual gamepad, which the engine reads like a real
-// one (left stick: move, right stick: look). The buttons send keys whose commands the engine binds the first time it
-// runs on Android (base/client/in_sdl3.cpp, IN_ApplyAndroidDefaults): Ctrl attack, Space jump, C crouch, E use,
-// Shift run, the mouse wheel weapons, 1-7 a weapon, Tab/[/]/Enter the HUD (inventory, sidekick commands), Q swap
-// sidekick, F1-F5 the sidekick commands, X the scoreboard.
+// one (left stick: move, right stick: look). The buttons send the game's own keys (data/default_keys.cfg), which the
+// engine also binds to these commands the first time it runs on Android (base/client/in_sdl3.cpp,
+// IN_ApplyAndroidDefaults): Ctrl attack, Space jump/swim up, C crouch/swim down, Enter use, Shift run, wheel down
+// the next weapon and up the previous one, 1-7 a weapon, O/K/L/; the HUD (open/cycle, previous, next, use: the
+// inventory's items, the sidekicks' commands), P the sidekick commanded, F/V/M/G/N come, stay, attack, get,
+// back off, Tab the scoreboard, F2 save and F3 load (the game's menus: a save takes a save gem), ` the console.
 private val daikatana = EngineTypes.Daikatana
 private val stickControls = ControlsType.OnScreenStick
 
@@ -140,7 +142,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.15f,
         sizePercent = 0.05f,
         buttonResId = R.drawable.follow,
-        sdlKeyEvent = KeyEvent.KEYCODE_F1,
+        sdlKeyEvent = KeyEvent.KEYCODE_F,
         showInQuickPanel = true,
         controlsType = stickControls
     ),
@@ -151,7 +153,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.15f,
         sizePercent = 0.05f,
         buttonResId = R.drawable.halt,
-        sdlKeyEvent = KeyEvent.KEYCODE_F2,
+        sdlKeyEvent = KeyEvent.KEYCODE_V,
         showInQuickPanel = true,
         controlsType = stickControls
     ),
@@ -162,7 +164,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.15f,
         sizePercent = 0.05f,
         buttonResId = R.drawable.crossed_pistols,
-        sdlKeyEvent = KeyEvent.KEYCODE_F3,
+        sdlKeyEvent = KeyEvent.KEYCODE_M,
         showInQuickPanel = true,
         controlsType = stickControls
     ),
@@ -173,7 +175,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.15f,
         sizePercent = 0.05f,
         buttonResId = R.drawable.items,
-        sdlKeyEvent = KeyEvent.KEYCODE_F4,
+        sdlKeyEvent = KeyEvent.KEYCODE_G,
         showInQuickPanel = true,
         controlsType = stickControls
     ),
@@ -184,7 +186,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.27f,
         sizePercent = 0.05f,
         buttonResId = R.drawable.cancel,
-        sdlKeyEvent = KeyEvent.KEYCODE_F5,
+        sdlKeyEvent = KeyEvent.KEYCODE_N,
         showInQuickPanel = true,
         controlsType = stickControls
     ),
@@ -195,7 +197,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.27f,
         sizePercent = 0.05f,
         buttonResId = R.drawable.analytics,
-        sdlKeyEvent = KeyEvent.KEYCODE_X,
+        sdlKeyEvent = KeyEvent.KEYCODE_TAB,
         showInQuickPanel = true,
         controlsType = stickControls
     ),
@@ -210,7 +212,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         showInQuickPanel = true,
         controlsType = stickControls
     ),
-    // the HUD (inventory, sidekick commands): switch, previous, next, use
+    // the HUD (inventory, sidekick commands): open/cycle, previous, next, use
     SDL3ImageButton(
         "hud_cycle",
         daikatana,
@@ -218,7 +220,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.5f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.locked_chest,
-        sdlKeyEvent = KeyEvent.KEYCODE_TAB,
+        sdlKeyEvent = KeyEvent.KEYCODE_O,
         controlsType = stickControls
     ),
     SDL3ImageButton(
@@ -228,7 +230,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.9f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.previous_item,
-        sdlKeyEvent = KeyEvent.KEYCODE_LEFT_BRACKET,
+        sdlKeyEvent = KeyEvent.KEYCODE_K,
         controlsType = stickControls
     ),
     SDL3ImageButton(
@@ -238,7 +240,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.9f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.select,
-        sdlKeyEvent = KeyEvent.KEYCODE_ENTER,
+        sdlKeyEvent = KeyEvent.KEYCODE_SEMICOLON,
         controlsType = stickControls
     ),
     SDL3ImageButton(
@@ -248,7 +250,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.9f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.next_item,
-        sdlKeyEvent = KeyEvent.KEYCODE_RIGHT_BRACKET,
+        sdlKeyEvent = KeyEvent.KEYCODE_L,
         controlsType = stickControls
     ),
     SDL3ImageButton(
@@ -258,7 +260,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.32f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.guards,
-        sdlKeyEvent = KeyEvent.KEYCODE_Q,
+        sdlKeyEvent = KeyEvent.KEYCODE_P,
         controlsType = stickControls
     ),
     // the attack button passes its touch on, so the camera turns with the finger that fires
@@ -277,7 +279,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
     SDL3MouseWheelButton(
         "next_weapon",
         daikatana,
-        wheelUp = true,
+        wheelUp = false,
         offsetXPercent = 0.85f,
         offsetYPercent = 0.18f,
         sizePercent = 0.055f,
@@ -287,7 +289,7 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
     SDL3MouseWheelButton(
         "prev_weapon",
         daikatana,
-        wheelUp = false,
+        wheelUp = true,
         offsetXPercent = 0.85f,
         offsetYPercent = 0.32f,
         sizePercent = 0.055f,
@@ -316,13 +318,33 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         controlsType = stickControls
     ),
     SDL3ImageButton(
+        "save_game",
+        daikatana,
+        offsetXPercent = 0.75f,
+        offsetYPercent = 0.03f,
+        sizePercent = 0.05f,
+        buttonResId = R.drawable.save,
+        sdlKeyEvent = KeyEvent.KEYCODE_F2,
+        controlsType = stickControls
+    ),
+    SDL3ImageButton(
+        "load_game",
+        daikatana,
+        offsetXPercent = 0.83f,
+        offsetYPercent = 0.03f,
+        sizePercent = 0.05f,
+        buttonResId = R.drawable.load,
+        sdlKeyEvent = KeyEvent.KEYCODE_F3,
+        controlsType = stickControls
+    ),
+    SDL3ImageButton(
         "use",
         daikatana,
         offsetXPercent = 0.93f,
         offsetYPercent = 0.68f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.use,
-        sdlKeyEvent = KeyEvent.KEYCODE_E,
+        sdlKeyEvent = KeyEvent.KEYCODE_ENTER,
         controlsType = stickControls
     ),
     SDL3ImageButton(
