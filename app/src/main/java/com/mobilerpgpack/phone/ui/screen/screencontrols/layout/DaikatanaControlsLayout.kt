@@ -11,6 +11,7 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.UpdateScreenControlsVisi
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl.KeyboardType
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl.ShowSDLKeyboardButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl.StickType
+import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3Dpad
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3ImageButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3MouseWheelButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3OnScreenStick
@@ -22,6 +23,8 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3OnScreenStick
 // the next weapon and up the previous one, 1-7 a weapon, O/K/L/; the HUD (open/cycle, previous, next, use: the
 // inventory's items, the sidekicks' commands), P the sidekick commanded, F/V/M/G/N come, stay, attack, get,
 // back off, Tab the scoreboard, F2 save and F3 load (the game's menus: a save takes a save gem), ` the console.
+// The d-pad sends the arrows: in a level the game binds them to move and turn, in the menus they move the menu's
+// cursor from control to control and the left stick's virtual pad does the same (CMenuMain::NavKey).
 private val daikatana = EngineTypes.Daikatana
 private val stickControls = ControlsType.OnScreenStick
 
@@ -38,6 +41,13 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetXPercent = 0.05f,
         offsetYPercent = 0.54f,
         sizePercent = 0.21f,
+        controlsType = stickControls
+    ),
+    SDL3Dpad(
+        daikatana,
+        offsetXPercent = 0.03f,
+        offsetYPercent = 0.16f,
+        sizePercent = 0.16f,
         controlsType = stickControls
     ),
     SDL3OnScreenStick(
