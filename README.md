@@ -454,6 +454,8 @@ https://github.com/notenoughsp/Doom64EX-Plus
 
 https://github.com/TheCockatrice/GZSelaco
 
+https://github.com/atsb/daikatana-restoration-project
+
 *All UZDoom and Doom credits belong to the original authors (id Software, Raven Software, Rogue Software, Digital Café, Nash Muhandes).*
 
 ---
