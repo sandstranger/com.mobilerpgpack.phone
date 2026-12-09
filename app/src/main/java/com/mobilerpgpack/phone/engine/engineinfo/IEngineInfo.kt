@@ -1,7 +1,6 @@
 package com.mobilerpgpack.phone.engine.engineinfo
 
 import android.app.Activity
-import android.os.Build
 import androidx.activity.ComponentActivity
 import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.EngineTypes
@@ -30,8 +29,6 @@ interface IEngineInfo {
     // true while the game takes typed text (its console, a text field): the attack button sends Enter then
     // (SDL3AttackButton)
     val attackButtonSendsEnter : Boolean get() = false
-    // an engine built for arm64-v8a only (PREY): on a 32 bit device its libraries are not in the APK
-    val requires64BitDevice : Boolean get() = false
     val touchFullScreenModeCanBeUsed : Boolean
     fun initialize(activity: ComponentActivity)
     fun loadLayout()
@@ -46,11 +43,6 @@ interface IEngineInfo {
 val IEngineInfo.mainSharedObject get() = buildFullLibraryName(this.mainLibraryName)
 
 fun IEngineInfo.isResourceCorrect (activity: Activity, onCloseDialogBox :(()-> Unit)? =null) : Boolean{
-    if (requires64BitDevice && !Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a")) {
-        activity.showErrorDialogBox(R.string.engine_requires_64bit_device, onCloseDialogBox)
-        return false
-    }
-
     if (!pathToResourceExists) {
         activity.showErrorDialogBox(R.string.resource_not_found_error, onCloseDialogBox)
         return false

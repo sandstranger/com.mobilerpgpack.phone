@@ -7,10 +7,11 @@ import org.koin.core.component.inject
 import org.koin.core.qualifier.named
 import java.io.File
 
-// PREY (2006) on openPR06, the openQ4 engine with the PREY SDK's game code: arm64-v8a only. Its OpenGL renderer module
-// (the ARB2 path, the one that draws PREY's own interaction programs, portals, spirit walk, glow and beams) runs on
-// gl4es ("OpenGL ES 2.0") or NG-GL4ES (OpenGL ES 3.x), ANGLE optional, frame pacing through Swappy. The engine opens
-// its game and renderer modules (libgame_arm64, librenderer-gl_arm64) itself from the app's native library directory.
+// PREY (2006) on openPR06, the openQ4 engine with the PREY SDK's game code: arm64-v8a, armeabi-v7a, x86_64. Its OpenGL
+// renderer module (the ARB2 path, the one that draws PREY's own interaction programs, portals, spirit walk, glow and
+// beams) runs on gl4es ("OpenGL ES 2.0") or NG-GL4ES (OpenGL ES 3.x), ANGLE optional, frame pacing through Swappy.
+// The engine opens its game and renderer modules (libgame_<arch>, librenderer-gl_<arch>: arm64, arm32, x64) itself
+// from the app's native library directory.
 class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     SDL3EngineInfo(mainEngineLib, allLibs, EngineTypes.Prey) {
     private val preyPreferencesStorage by inject<PreyPreferencesStorage>(named(EngineTypes.Prey.name))
@@ -20,7 +21,6 @@ class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     override val gl4esShaderCacheFolderName = "prey_gl4es_cache"
     override val loadGL4ES = true
     override val supportRenderChanges = true
-    override val requires64BitDevice = true
 
     // libopenpr06.so (android/src/opr06_launcher.cpp in the submodule): whether a menu is open (the menus are driven
     // by the mouse), whether text is typed (the console, a text field)
