@@ -22,6 +22,8 @@ class DaikatanaEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
 
     // libdaikatana.so: whether a menu is open (the menus are driven by the mouse)
     private external fun MouseCursorCanBeDrawn() : Boolean
+    // libdaikatana.so: whether text is typed (the console, the chat line, a menu's text field)
+    private external fun AttackButtonIsEnter() : Boolean
     // libdk_platform.so (a dependency of the main library, found through it)
     private external fun setPathToResources(pathToResources: String)
     // with the on-screen controls the game reads only their virtual gamepad, without them the real pads
@@ -35,4 +37,6 @@ class DaikatanaEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     }
 
     override fun isMouseShown() = MouseCursorCanBeDrawn()
+
+    override val attackButtonSendsEnter: Boolean get() = AttackButtonIsEnter()
 }

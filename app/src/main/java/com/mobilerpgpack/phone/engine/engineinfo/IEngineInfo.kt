@@ -26,6 +26,9 @@ interface IEngineInfo {
     val gameActivityClazz: Class<*>
     val commandLineArgs : Array<String>
     val mouseButtonsEventsCanBeInvoked : Boolean
+    // true while the game takes typed text (its console, a text field): the attack button sends Enter then
+    // (SDL3AttackButton)
+    val attackButtonSendsEnter : Boolean get() = false
     val touchFullScreenModeCanBeUsed : Boolean
     fun initialize(activity: ComponentActivity)
     fun loadLayout()

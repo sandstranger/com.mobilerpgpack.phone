@@ -1,5 +1,6 @@
 package com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3
 
+import android.view.KeyEvent
 import android.view.MotionEvent
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineInfo
@@ -14,9 +15,10 @@ import org.libsdl3.app.SDLActivity
 import org.libsdl3.app.SDLActivity.onNativeKeyDown
 import org.libsdl3.app.SDLActivity.onNativeKeyUp
 
-// The attack button: its key in a level, the left mouse button where the game's mouse drives a menu
-// (IEngineInfo.mouseButtonsEventsCanBeInvoked): there it clicks where the menu's cursor is, wherever the d-pad and
-// the sticks put it. A press is released as what it was pressed as, if a menu came or went in between.
+// The attack button: its key in a level, Enter while the game takes typed text (its console, a text field:
+// IEngineInfo.attackButtonSendsEnter) to send the line, the left mouse button where the game's mouse drives a
+// menu (IEngineInfo.mouseButtonsEventsCanBeInvoked): there it clicks where the menu's cursor is, wherever the
+// d-pad and the sticks put it. A press is released as what it was pressed as, if a menu came or went in between.
 class SDL3AttackButton(
     id: String,
     engineType: EngineTypes,
@@ -38,26 +40,32 @@ class SDL3AttackButton(
         ignoreOutOfBoundsTouchEvents, showInQuickPanel) {
 
     private val engineInfo : IEngineInfo by inject(named(engineType.name))
-    private var pressedAsMouse = false
+    private enum class Press { Key, Enter, Mouse }
+    private var pressedAs = Press.Key
 
     override fun onTouchDown(keyCode: Int) {
-        pressedAsMouse = engineInfo.mouseButtonsEventsCanBeInvoked
-        if (pressedAsMouse) {
-            SDLActivity.onVirtualMouse(LEFT_MOUSE_BUTTON_ID, MotionEvent.ACTION_DOWN)
-        } else {
-            onNativeKeyDown(keyCode)
+        pressedAs = when {
+            engineInfo.attackButtonSendsEnter -> Press.Enter
+            engineInfo.mouseButtonsEventsCanBeInvoked -> Press.Mouse
+            else -> Press.Key
+        }
+        when (pressedAs) {
+            Press.Key -> onNativeKeyDown(keyCode)
+            Press.Enter -> onNativeKeyDown(KeyEvent.KEYCODE_ENTER)
+            Press.Mouse -> SDLActivity.onVirtualMouse(LEFT_MOUSE_BUTTON_ID, MotionEvent.ACTION_DOWN)
         }
     }
 
     override fun onTouchUp(keyCode: Int) {
-        if (pressedAsMouse) {
-            SDLActivity.onVirtualMouse(LEFT_MOUSE_BUTTON_ID, MotionEvent.ACTION_UP)
-        } else {
-            onNativeKeyUp(keyCode)
+        when (pressedAs) {
+            Press.Key -> onNativeKeyUp(keyCode)
+            Press.Enter -> onNativeKeyUp(KeyEvent.KEYCODE_ENTER)
+            Press.Mouse -> SDLActivity.onVirtualMouse(LEFT_MOUSE_BUTTON_ID, MotionEvent.ACTION_UP)
         }
-        pressedAsMouse = false
+        pressedAs = Press.Key
     }
 
-    // in a menu a press passed on to the touch screen would move the cursor onto this button
-    override fun consumesPress() = engineInfo.mouseButtonsEventsCanBeInvoked
+    // a press passed on to the touch screen would move a menu's cursor onto this button, or turn the camera behind
+    // the console
+    override fun consumesPress() = engineInfo.mouseButtonsEventsCanBeInvoked || engineInfo.attackButtonSendsEnter
 }
