@@ -413,6 +413,11 @@ void setAngleState(bool enableAngle){
 }
 
 __attribute__((used)) __attribute__((visibility("default")))
+bool angle_enabled(void) {
+    return g_enable_angle.load(std::memory_order_acquire);
+}
+
+__attribute__((used)) __attribute__((visibility("default")))
 bool angle_blobcache_install(const char *namespace_name) {
     if (!g_enable_angle.load(std::memory_order_acquire)){
         return false;
