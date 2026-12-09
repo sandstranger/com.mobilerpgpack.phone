@@ -14,7 +14,8 @@ enum class EngineTypes {
     Widelands,
     VanillaConquer,
     Classic_RBDOOM_3_BFG,
-    Daikatana;
+    Daikatana,
+    Prey;
 
     companion object{
         val DefaultActiveEngine = WolfensteinRpg

@@ -172,3 +172,6 @@ url=https://github.com/sandstranger/SDL_image.git
 [submodule "app/src/main/jni/daikatana-restoration-project"]
 	path = app/src/main/jni/daikatana-restoration-project
 	url = https://github.com/sandstranger/daikatana-restoration-project.git
+[submodule "app/src/main/jni/openPR06"]
+	path = app/src/main/jni/openPR06
+	url = https://github.com/sandstranger/openPR06.git

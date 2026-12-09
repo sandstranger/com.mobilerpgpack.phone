@@ -17,6 +17,9 @@ import com.mobilerpgpack.phone.engine.engineinfo.arxlibertatis.ui.ArxLibertatisC
 import com.mobilerpgpack.phone.engine.engineinfo.daikatana.DaikatanaComposeSettings
 import com.mobilerpgpack.phone.engine.engineinfo.daikatana.DaikatanaEngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.daikatana.DaikatanaPreferencesStorage
+import com.mobilerpgpack.phone.engine.engineinfo.prey.PreyComposeSettings
+import com.mobilerpgpack.phone.engine.engineinfo.prey.PreyEngineInfo
+import com.mobilerpgpack.phone.engine.engineinfo.prey.PreyPreferencesStorage
 import com.mobilerpgpack.phone.engine.engineinfo.doom64.Doom64ComposeSettings
 import com.mobilerpgpack.phone.engine.engineinfo.doom64.Doom64EngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.doom64.Doom64EnhancedEngineInfo
@@ -98,6 +101,7 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.ControlsType
 import com.mobilerpgpack.phone.ui.screen.screencontrols.IScreenController
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.arxLibertatisOnScreenStickControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.daikatanaOnScreenStickControlsLayout
+import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.preyOnScreenStickControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.doom2RPGControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.doom64AbsoluteTouchControlsLayout
 import com.mobilerpgpack.phone.ui.screen.screencontrols.layout.doomseries.doom64OnScreenStickControlsLayout
@@ -851,12 +855,37 @@ class KoinModulesProvider(private val context: Context) : KoinComponent  {
         }
     }
 
+    private val preyKoinModule = module {
+        val engineName = EngineTypes.Prey.name
+        single<ControlsProvider> { ControlsProvider(EngineTypes.Prey, hashMapOf(
+            ControlsType.OnScreenStick to preyOnScreenStickControlsLayout)) }.withOptions {
+            named(engineName) }
+        singleOf<PreyPreferencesStorage>(::PreyPreferencesStorage).withOptions {
+            named(engineName)
+        }
+        single {
+            // the engine opens its game and renderer modules (libgame_arm64, librenderer-gl_arm64) itself
+            val allLibs = arrayOf(SDL3_NATIVE_LIB_NAME,
+                ANDROID_GRAPHICS_LAYER_NATIVE_LIB_NAME,
+                OPENPR06_MAIN_ENGINE_LIB,
+            )
+            PreyEngineInfo(OPENPR06_MAIN_ENGINE_LIB, allLibs)
+        }.withOptions {
+            named(engineName)
+            bind<IEngineInfo>()
+        }
+        singleOf(::PreyComposeSettings).withOptions {
+            named(engineName)
+            bind<IEngineUIController>()
+        }
+    }
+
     init {
         allModules = listOf(mainModule,httpModule,translationModule,
             composeModule, doomRpgSeriesModule, doom64RegisterModule,
             psyDoomRegisterModule,uZDoomRegisterModule, perfectDarkKoinModule,
             arxLibertatisKoinModule, fteQWKoinModule,widelandsKoinModule,
-            vanillaConquerKoinModule,doomBFAKoinModule,daikatanaKoinModule)
+            vanillaConquerKoinModule,doomBFAKoinModule,daikatanaKoinModule,preyKoinModule)
     }
 
     companion object{

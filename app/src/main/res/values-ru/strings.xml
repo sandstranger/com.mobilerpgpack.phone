@@ -384,4 +384,6 @@
     <string name="doom64_coop_friendly_fire">Разрешить огонь по своим</string>
     <string name="doom64_coop_keep_items">Сохранять предметы после возрождения</string>
     <string name="path_to_daikatana_resources">Путь к папке Daikatana (в которой лежит \"data\")</string>
+    <string name="path_to_prey_resources">Путь к папке PREY (в которой лежит \"base\")</string>
+    <string name="engine_requires_64bit_device">Этой игре нужно 64-битное устройство (arm64).</string>
     </resources>
