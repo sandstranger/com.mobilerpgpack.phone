@@ -12,16 +12,23 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl.KeyboardType
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl.ShowSDLKeyboardButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl.StickType
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3AttackButton
+import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3Dpad
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3ImageButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3MouseWheelButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3OnScreenStick
 
 // PREY's on-screen controls (openPR06). The left stick is the launcher's virtual gamepad, which the engine reads like
 // a real one; the camera turns with a finger dragged over the screen. The buttons send keys the engine binds once,
-// the first time it runs from the launcher (android/src/opr06_engine.cpp in the openPR06 submodule): Ctrl attack,
-// X alternate fire, Space jump, C crouch, Shift run, Z zoom, R reload, F the lighter, G a grenade, E spirit walk,
-// Q the weapon wheel, the wheel down the next weapon and up the previous one, 1-9 and 0 a weapon, F5 / F9 quick save
-// and load, ` the console. In the menus the attack button is the left mouse button, and Enter while text is typed.
+// the first time it runs from the launcher, and again when that list changes (android/src/opr06_engine.cpp in the
+// openPR06 submodule), on top of the game's own default.cfg: Ctrl attack, X alternate fire, Space jump, C crouch,
+// Shift walk (the game always runs: in_alwaysRun), Z zoom, F the lighter, G a crawler grenade, E spirit walk, Q the
+// weapon wheel, the wheel down the next weapon and up the previous one, 1-7 PREY's seven weapons (the spirit bow comes
+// with spirit walk), Tab the scores, F5 / F9 quick save and load, ` the console. PREY reloads by itself: no reload key.
+// The d-pad sends the arrows: in a level default.cfg binds them to move and turn, in the menus they move from item to
+// item (the retained menus' MenuInput). In the menus a tap is a click where the finger is: the engine lets the mouse
+// go there and puts its cursor at the touch (SDL3_ShouldRouteMenuMouse), and the attack button is the left mouse
+// button; Enter while text is typed (the console, a text field). In a level a GUI on a wall is used by looking at it
+// and pressing attack.
 private val prey = EngineTypes.Prey
 private val stickControls = ControlsType.OnScreenStick
 
@@ -31,6 +38,13 @@ val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
         offsetXPercent = 0.015f,
         offsetYPercent = 0.02f,
         sizePercent = 0.055f,
+        controlsType = stickControls
+    ),
+    SDL3Dpad(
+        prey,
+        offsetXPercent = 0.03f,
+        offsetYPercent = 0.16f,
+        sizePercent = 0.16f,
         controlsType = stickControls
     ),
     SDL3OnScreenStick(
@@ -57,7 +71,7 @@ val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
         buttonResId = R.drawable.quick_panel,
         controlsType = stickControls
     ),
-    // the quick panel: the weapons by number and the console
+    // the quick panel: the weapons by number, the scores and the console
     SDL3ImageButton(
         "weapon_1",
         prey,
@@ -136,42 +150,20 @@ val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
         controlsType = stickControls
     ),
     SDL3ImageButton(
-        "weapon_8",
+        "scoreboard",
         prey,
         offsetXPercent = 0.28f,
         offsetYPercent = 0.15f,
         sizePercent = 0.05f,
-        buttonResId = R.drawable.eight_number,
-        sdlKeyEvent = KeyEvent.KEYCODE_8,
-        showInQuickPanel = true,
-        controlsType = stickControls
-    ),
-    SDL3ImageButton(
-        "weapon_9",
-        prey,
-        offsetXPercent = 0.34f,
-        offsetYPercent = 0.15f,
-        sizePercent = 0.05f,
-        buttonResId = R.drawable.nine_number,
-        sdlKeyEvent = KeyEvent.KEYCODE_9,
-        showInQuickPanel = true,
-        controlsType = stickControls
-    ),
-    SDL3ImageButton(
-        "weapon_10",
-        prey,
-        offsetXPercent = 0.4f,
-        offsetYPercent = 0.15f,
-        sizePercent = 0.05f,
-        buttonResId = R.drawable.zero_number,
-        sdlKeyEvent = KeyEvent.KEYCODE_0,
+        buttonResId = R.drawable.analytics,
+        sdlKeyEvent = KeyEvent.KEYCODE_TAB,
         showInQuickPanel = true,
         controlsType = stickControls
     ),
     SDL3ImageButton(
         "open_console",
         prey,
-        offsetXPercent = 0.46f,
+        offsetXPercent = 0.34f,
         offsetYPercent = 0.15f,
         sizePercent = 0.05f,
         buttonResId = R.drawable.terminal,
@@ -211,13 +203,13 @@ val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
         controlsType = stickControls
     ),
     SDL3ImageButton(
-        "reload",
+        "grenade",
         prey,
         offsetXPercent = 0.93f,
         offsetYPercent = 0.5f,
         sizePercent = 0.055f,
-        buttonResId = R.drawable.reload_gun,
-        sdlKeyEvent = KeyEvent.KEYCODE_R,
+        buttonResId = R.drawable.round_potion,
+        sdlKeyEvent = KeyEvent.KEYCODE_G,
         controlsType = stickControls
     ),
     SDL3ImageButton(
@@ -246,7 +238,7 @@ val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
     SDL3ImageButton(
         "weapon_wheel",
         prey,
-        offsetXPercent = 0.29f,
+        offsetXPercent = 0.36f,
         offsetYPercent = 0.9f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.ship_wheel,
@@ -256,7 +248,7 @@ val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
     SDL3ImageButton(
         "zoom",
         prey,
-        offsetXPercent = 0.36f,
+        offsetXPercent = 0.43f,
         offsetYPercent = 0.9f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.zoom,
@@ -266,23 +258,14 @@ val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
     SDL3ImageButton(
         "lighter",
         prey,
-        offsetXPercent = 0.43f,
+        offsetXPercent = 0.5f,
         offsetYPercent = 0.9f,
         sizePercent = 0.055f,
         buttonResId = R.drawable.torch,
         sdlKeyEvent = KeyEvent.KEYCODE_F,
         controlsType = stickControls
     ),
-    SDL3ImageButton(
-        "grenade",
-        prey,
-        offsetXPercent = 0.5f,
-        offsetYPercent = 0.9f,
-        sizePercent = 0.055f,
-        buttonResId = R.drawable.round_potion,
-        sdlKeyEvent = KeyEvent.KEYCODE_G,
-        controlsType = stickControls
-    ),
+    // walk: the game always runs (in_alwaysRun), Shift held or toggled on slows it down
     SDL3ImageButton(
         "run",
         prey,
