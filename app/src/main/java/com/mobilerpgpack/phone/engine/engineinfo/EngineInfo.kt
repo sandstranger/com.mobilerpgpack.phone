@@ -1,6 +1,7 @@
 package com.mobilerpgpack.phone.engine.engineinfo
 
 import android.annotation.SuppressLint
+import android.system.Os
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
@@ -98,6 +99,9 @@ abstract class EngineInfo(
     override val callExitProcessOnDestroy : Boolean = true
     protected open val enableNGGL4ESSimpleShaderConv = false
     protected open val gl4esShaderCacheFolderName : String = "gl4es_cache"
+    // gl4es / NG-GL4ES diagnostics in logcat (tag LIBGL): their start-up report, the shader sources of a failed
+    // compile or link, and every GL error with the gl4es function it came from. Costs a glGetError after GLES calls.
+    protected open val gl4esDebugLogs : Boolean = false
     protected abstract val gyroInput : GyroInput
 
     private var wasInit = false
@@ -187,6 +191,12 @@ abstract class EngineInfo(
             AngleShaderCacheJnaLayer.setAngleState(true)
         }
         if (loadGL4ES){
+            if (gl4esDebugLogs) {
+                // read by initialize_gl4es
+                Os.setenv("LIBGL_NOBANNER", "0", true)
+                Os.setenv("LIBGL_LOGSHADERERROR", "1", true)
+                Os.setenv("LIBGL_LOGERRORS", "1", true)
+            }
             gL4ESJnaLayer.apply {
                 val gl4esShaderCacheFolder = File(activity.cacheDir, gl4esShaderCacheFolderName)
                 gl4esShaderCacheFolder.mkdirs()
