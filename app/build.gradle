@@ -182,6 +182,9 @@ android {
                     android.aaptOptions.noCompress += noExtFiles.unique()
                 }
             }
+            // PREY's runtime packs (game_files/openpr06/basepr, 418 MB) are zip files already: stored as they are,
+            // not deflated a second time, and copied out of the APK without inflating them
+            android.aaptOptions.noCompress += ['pk4']
         }
     }
     compileOptions {
@@ -205,6 +208,42 @@ android {
     buildToolsVersion versions.build_tools_version
     ndkVersion versions.ndk_version
 }
+
+// PREY's runtime packs come from a Git LFS submodule (assets/game_files/openpr06, gitlab openpreydatafiles). A
+// checkout made with `git lfs install --skip-smudge` holds small pointer files there instead, which would go into the
+// APK and which the engine refuses (it checks every pack's MD5): fetch the packs before the assets are merged.
+tasks.register('openPR06LfsPull') {
+    def dataDir = file("src/main/assets/game_files/openpr06")
+    doLast {
+        def lfsPointers = {
+            def found = []
+            if (dataDir.isDirectory()) {
+                dataDir.eachFileRecurse { f ->
+                    if (f.isFile() && f.name.endsWith('.pk4') && f.length() < 1024 &&
+                            f.getText('UTF-8').startsWith('version https://git-lfs.github.com/spec/')) {
+                        found.add(f)
+                    }
+                }
+            }
+            return found
+        }
+        def basepr = new File(dataDir, "basepr")
+        if (!basepr.isDirectory()) {
+            throw new GradleException("PREY runtime data is missing: run " +
+                    "`git submodule update --init app/src/main/assets/game_files/openpr06`")
+        }
+        if (lfsPointers().isEmpty()) {
+            return
+        }
+        def process = new ProcessBuilder('git', 'lfs', 'pull').directory(dataDir).redirectErrorStream(true).start()
+        def output = process.inputStream.getText('UTF-8')
+        if (process.waitFor() != 0 || !lfsPointers().isEmpty()) {
+            throw new GradleException("`git lfs pull` in ${dataDir} did not fetch the PREY packs:\n${output}")
+        }
+    }
+}
+
+preBuild.dependsOn 'openPR06LfsPull'
 
 preBuild.dependsOn ':third_party:fluidsynth:build',':machine_translator:CTranslate2Proxy:build',
         ':machine_translator:Translator:build',

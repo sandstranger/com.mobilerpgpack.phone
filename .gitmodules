@@ -175,3 +175,6 @@ url=https://github.com/sandstranger/SDL_image.git
 [submodule "app/src/main/jni/openPR06"]
 	path = app/src/main/jni/openPR06
 	url = https://github.com/sandstranger/openPR06.git
+[submodule "app/src/main/assets/game_files/openpr06"]
+	path = app/src/main/assets/game_files/openpr06
+	url = https://gitlab.com/sandstranger/openpreydatafiles.git
