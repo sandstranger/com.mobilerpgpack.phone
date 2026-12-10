@@ -26,7 +26,8 @@ class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     override val mainThreadStackSize = 16L * 1024 * 1024
 
     // libopenpr06.so (android/src/opr06_launcher.cpp in the submodule): whether a menu is open (the menus are driven
-    // by the mouse), whether text is typed (the console, a text field)
+    // by the mouse), whether the fire button sends Enter (text typed in the console or a text field, and a menu,
+    // whose focused item the d-pad picks)
     private external fun MouseCursorCanBeDrawn() : Boolean
     private external fun AttackButtonIsEnter() : Boolean
     // the PREY folder (fs_basepath), the folder for the saves, the config and the logs (fs_savepath), and where the
