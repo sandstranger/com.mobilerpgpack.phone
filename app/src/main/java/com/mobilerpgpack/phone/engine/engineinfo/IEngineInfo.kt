@@ -29,6 +29,9 @@ interface IEngineInfo {
     // true while the game takes typed text (its console, a text field): the attack button sends Enter then
     // (SDL3AttackButton)
     val attackButtonSendsEnter : Boolean get() = false
+    // the stack of the thread the engine's main runs on (SDL3's SDLThread), in bytes; 0 = Android's default,
+    // about 1 MB, which is too small for engines written for desktop stacks (8 MB on Linux, more on Windows)
+    val mainThreadStackSize : Long get() = 0L
     val touchFullScreenModeCanBeUsed : Boolean
     fun initialize(activity: ComponentActivity)
     fun loadLayout()

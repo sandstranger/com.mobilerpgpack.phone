@@ -58,6 +58,8 @@ internal class SDL3GameActivity : SDLActivity(), KoinComponent {
 
     override fun getLibraries() = engineInfo.nativeLibraries
 
+    override fun getMainThreadStackSize() = engineInfo.mainThreadStackSize
+
     override fun getArguments(): Array<String>  {
         val args = engineInfo.commandLineArgs
         return if (args.isEmpty()) super.getArguments() else args

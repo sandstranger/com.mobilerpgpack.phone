@@ -21,6 +21,9 @@ class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     override val gl4esShaderCacheFolderName = "prey_gl4es_cache"
     override val loadGL4ES = true
     override val supportRenderChanges = true
+    // the 16 MB openPR06 links its Windows executable with (/STACK:16777216): its renderer keeps a 1 MB gamma test
+    // image on the stack of every 3D view, and the engine's _alloca paths size for desktop stacks
+    override val mainThreadStackSize = 16L * 1024 * 1024
 
     // libopenpr06.so (android/src/opr06_launcher.cpp in the submodule): whether a menu is open (the menus are driven
     // by the mouse), whether text is typed (the console, a text field)
