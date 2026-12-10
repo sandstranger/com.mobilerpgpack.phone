@@ -19,8 +19,6 @@ class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     override val pathToResource: String get() = preyPreferencesStorage.pathToPreyFolder.value!!
     override val commandLineParams get() = preyPreferencesStorage.preyCommandLineArgs.value!!
     override val gl4esShaderCacheFolderName = "prey_gl4es_cache"
-    // on while the device runs are being diagnosed (2026-12-11: light interactions missing under gl4es)
-    override val gl4esDebugLogs = true
     override val loadGL4ES = true
     override val supportRenderChanges = true
     // the 16 MB openPR06 links its Windows executable with (/STACK:16777216): its renderer keeps a 1 MB gamma test
