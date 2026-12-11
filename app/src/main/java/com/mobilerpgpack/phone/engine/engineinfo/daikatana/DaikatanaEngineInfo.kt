@@ -28,12 +28,15 @@ class DaikatanaEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     private external fun setPathToResources(pathToResources: String)
     // with the on-screen controls the game reads only their virtual gamepad, without them the real pads
     private external fun updateOnScreenControlsState(onScreenControlsActive : Boolean)
+    // libdk_platform.so: the frames the client draws, as many as the frame pacing settings' target (Swappy presents them)
+    private external fun setTargetFPS(targetFPS : Int)
 
     override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
         Native.register(DaikatanaEngineInfo::class.java, mainLibraryName)
         setPathToResources(pathToResource)
         updateOnScreenControlsState(!preferencesStorage.hideScreenControls.value!!)
+        setTargetFPS(preferencesStorage.framePacingTargetFPS.value!!)
     }
 
     override fun isMouseShown() = MouseCursorCanBeDrawn()
