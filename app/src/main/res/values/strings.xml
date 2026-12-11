@@ -387,5 +387,4 @@
     <string name="doom64_coop_keep_items">Keep items on respawn</string>
     <string name="path_to_daikatana_resources">Path to the Daikatana folder (the one with \"data\")</string>
     <string name="path_to_prey_resources">Path to the PREY folder (the one with \"base\")</string>
-    <string name="prey_use_gles3_renderer">Own OpenGL ES 3.0 tile renderer (without gl4es; off: the OpenGL renderer on gl4es / NG-GL4ES)</string>
     </resources>

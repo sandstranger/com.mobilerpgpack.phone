@@ -385,5 +385,4 @@
     <string name="doom64_coop_keep_items">重生时保留物品</string>
     <string name="path_to_daikatana_resources">Daikatana 文件夹路径（包含 \"data\" 的文件夹）</string>
     <string name="path_to_prey_resources">PREY 文件夹路径（包含 \"base\" 的文件夹）</string>
-    <string name="prey_use_gles3_renderer">自有的 OpenGL ES 3.0 分块渲染器（不使用 gl4es；关闭：基于 gl4es / NG-GL4ES 的 OpenGL 渲染器）</string>
 </resources>

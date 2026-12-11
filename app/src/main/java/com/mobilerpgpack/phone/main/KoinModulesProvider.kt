@@ -864,7 +864,7 @@ class KoinModulesProvider(private val context: Context) : KoinComponent  {
             named(engineName)
         }
         single {
-            // the engine opens its game and renderer modules (libgame_<arch>, librenderer-gl_<arch>) itself
+            // the engine opens its game and renderer modules (libgame_<arch>, librenderer-gles_<arch>) itself
             val allLibs = arrayOf(SDL3_NATIVE_LIB_NAME,
                 ANDROID_GRAPHICS_LAYER_NATIVE_LIB_NAME,
                 OPENPR06_MAIN_ENGINE_LIB,

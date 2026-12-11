@@ -7,22 +7,18 @@ import org.koin.core.component.inject
 import org.koin.core.qualifier.named
 import java.io.File
 
-// PREY (2006) on openPR06, the openQ4 engine with the PREY SDK's game code: arm64-v8a, armeabi-v7a, x86_64. Two
-// renderer modules, the user's choice (PreyPreferencesStorage.useGLES3Renderer): PREY's own OpenGL ES 3.0 tile
-// renderer (librenderer-gles_<arch>, GLSL ES 3.00, no gl4es) or the OpenGL one (librenderer-gl_<arch>: the ARB2 path)
-// on gl4es ("OpenGL ES 2.0") or NG-GL4ES (OpenGL ES 3.x); ANGLE optional, frame pacing through Swappy. The engine
-// opens its game and renderer modules (libgame_<arch>, librenderer-<gl|gles>_<arch>: arm64, arm32, x64) itself from
-// the app's native library directory, the renderer by r_renderApi.
+// PREY (2006) on openPR06, the openQ4 engine with the PREY SDK's game code: arm64-v8a, armeabi-v7a, x86_64. Its
+// renderer is PREY's own OpenGL ES 3.0 tile renderer (librenderer-gles_<arch>: GLSL ES 3.00, PREY's ARB programs
+// rewritten, no gl4es), on the driver's EGL or ANGLE's, frame pacing through Swappy. The engine opens its game and
+// renderer modules (libgame_<arch>, librenderer-gles_<arch>: arm64, arm32, x64) itself from the app's native library
+// directory.
 class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     SDL3EngineInfo(mainEngineLib, allLibs, EngineTypes.Prey) {
     private val preyPreferencesStorage by inject<PreyPreferencesStorage>(named(EngineTypes.Prey.name))
 
     override val pathToResource: String get() = preyPreferencesStorage.pathToPreyFolder.value!!
     override val commandLineParams get() = preyPreferencesStorage.preyCommandLineArgs.value!!
-    override val gl4esShaderCacheFolderName = "prey_gl4es_cache"
-    private val useGLES3Renderer get() = preyPreferencesStorage.useGLES3Renderer.value!!
-    override val loadGL4ES get() = !useGLES3Renderer
-    override val supportRenderChanges = true
+    override val loadGL4ES = false
     // the 16 MB openPR06 links its Windows executable with (/STACK:16777216): its renderer keeps a 1 MB gamma test
     // image on the stack of every 3D view, and the engine's _alloca paths size for desktop stacks
     override val mainThreadStackSize = 16L * 1024 * 1024
@@ -51,9 +47,8 @@ class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
 
     override fun isMouseShown() = MouseCursorCanBeDrawn()
 
-    // r_renderApi is archived in the config: named at every start, both ways
-    override fun buildCustomCommandLineArgs(): Collection<String> =
-        listOf("+set", "r_renderApi", if (useGLES3Renderer) "gles" else "gl")
+    // r_renderApi is archived in the config (an older one may name the OpenGL module, gone from the app)
+    override fun buildCustomCommandLineArgs(): Collection<String> = listOf("+set", "r_renderApi", "gles")
 
     override val attackButtonSendsEnter: Boolean get() = AttackButtonIsEnter()
 

@@ -26,7 +26,7 @@ const val DOOM_BFA_MAIN_LIB = "DoomBFA"
 const val DAIKATANA_MAIN_ENGINE_LIB = "daikatana"
 
 // openPR06 (PREY): the engine client; it opens its game and renderer modules itself (libgame_<arch>,
-// librenderer-gl_<arch>)
+// librenderer-gles_<arch>)
 const val OPENPR06_MAIN_ENGINE_LIB = "openpr06"
 
 // the Win32 functions and the launcher's settings, shared by the game and the libraries it loads as its DLLs

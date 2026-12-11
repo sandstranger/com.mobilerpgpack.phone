@@ -385,5 +385,4 @@
     <string name="doom64_coop_keep_items">Сохранять предметы после возрождения</string>
     <string name="path_to_daikatana_resources">Путь к папке Daikatana (в которой лежит \"data\")</string>
     <string name="path_to_prey_resources">Путь к папке PREY (в которой лежит \"base\")</string>
-    <string name="prey_use_gles3_renderer">Собственный тайловый рендер OpenGL ES 3.0 (без gl4es; выключено: рендер OpenGL на gl4es / NG-GL4ES)</string>
     </resources>
