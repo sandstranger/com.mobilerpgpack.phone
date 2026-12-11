@@ -16,6 +16,7 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3Dpad
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3ImageButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3MouseWheelButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3OnScreenStick
+import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3RadialWheel
 
 // PREY's on-screen controls (openPR06). The left stick is the launcher's virtual gamepad, which the engine reads like
 // a real one; the camera turns with a finger dragged over the screen. The buttons send keys the engine binds once,
@@ -33,6 +34,15 @@ private val prey = EngineTypes.Prey
 private val stickControls = ControlsType.OnScreenStick
 
 val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
+    // the radial wheel, as the other engines' layouts have it: added from the edit mode
+    SDL3RadialWheel(
+        prey,
+        offsetXPercent = 0.55f,
+        offsetYPercent = 0.28f,
+        sizePercent = 0.21f,
+        controlsType = stickControls,
+        isDeleted = true
+    ),
     EnableEditModeButton(
         prey,
         offsetXPercent = 0.015f,
