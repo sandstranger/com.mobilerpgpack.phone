@@ -20,4 +20,12 @@ set(SOURCES "${ETCPACK_SOURCE_DIR}/bc7enc.cpp"
         "${ETCPACK_SOURCE_DIR}/TextureHeader.cpp"
         "${ETCPACK_SOURCE_DIR}/Timing.cpp")
 
+# etcpak's ETC2 encoders with each pixel's index chosen again against the decoder's clamped values (pure black and
+# white kept exact): ProcessRGB.cpp's own CompressEtc2Rgb / CompressEtc2Rgba are compiled under other names, and
+# Etc2ExactIndices.cpp, which calls them, takes theirs, so every engine's call gets it (Arx Libertatis, UZDoom,
+# openPR06; they key their ETC2 caches on its revision)
+set_source_files_properties("${ETCPACK_SOURCE_DIR}/ProcessRGB.cpp" PROPERTIES COMPILE_DEFINITIONS
+        "CompressEtc2Rgb=etcpak_CompressEtc2Rgb;CompressEtc2Rgba=etcpak_CompressEtc2Rgba")
+list(APPEND SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Etc2ExactIndices.cpp")
+
 add_library(etcpak STATIC ${SOURCES})
