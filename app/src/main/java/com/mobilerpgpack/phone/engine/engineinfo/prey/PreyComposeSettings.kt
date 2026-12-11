@@ -10,6 +10,7 @@ import com.mobilerpgpack.phone.ui.items.prefsitems.DrawCommandLinePreferences
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawHorizontalDivider
 import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPath
 import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPathMode
+import com.mobilerpgpack.phone.ui.items.prefsitems.SwitchPreferenceItem
 import org.koin.compose.koinInject
 import org.koin.core.qualifier.named
 
@@ -19,6 +20,12 @@ class PreyComposeSettings : IEngineUIController {
         val prefsStorage: PreyPreferencesStorage = koinInject(named(EngineTypes.Prey.name))
         prefsStorage.run {
             DrawCommandLinePreferences(preyCommandLineArgs, preyCommandLineArgsPrefsKey.name)
+
+            DrawHorizontalDivider()
+
+            SwitchPreferenceItem(stringResource(R.string.prey_use_gles3_renderer),
+                useGLES3Renderer,
+                useGLES3RendererPrefsKey.name)
 
             DrawHorizontalDivider()
 
