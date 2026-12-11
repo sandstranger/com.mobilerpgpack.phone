@@ -16,6 +16,7 @@ import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3Dpad
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3ImageButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3MouseWheelButton
 import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3OnScreenStick
+import com.mobilerpgpack.phone.ui.screen.screencontrols.sdl3.SDL3RadialWheel
 
 // Daikatana's on-screen controls. The sticks are the launcher's virtual gamepad, which the engine reads like a real
 // one (left stick: move, right stick: look). The buttons send the game's own keys (data/default_keys.cfg), which the
@@ -37,6 +38,14 @@ val daikatanaOnScreenStickControlsLayout: Collection<IScreenControlsView> = list
         offsetYPercent = 0.02f,
         sizePercent = 0.055f,
         controlsType = stickControls
+    ),
+    SDL3RadialWheel(
+        daikatana,
+        offsetXPercent = 0.55f,
+        offsetYPercent = 0.28f,
+        sizePercent = 0.21f,
+        controlsType = stickControls,
+        isDeleted = true
     ),
     SDL3OnScreenStick(
         engineType = daikatana,
