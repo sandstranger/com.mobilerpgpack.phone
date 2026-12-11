@@ -253,6 +253,8 @@ val preyOnScreenStickControlsLayout: Collection<IScreenControlsView> = listOf(
         sizePercent = 0.055f,
         buttonResId = R.drawable.zoom,
         sdlKeyEvent = KeyEvent.KEYCODE_Z,
+        // a toggle by default: tapped on, tapped off, as walk and crouch
+        useToggle = true,
         controlsType = stickControls
     ),
     SDL3ImageButton(
