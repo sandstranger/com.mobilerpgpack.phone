@@ -35,6 +35,7 @@ class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     private external fun setPathToNativeLibs(pathToNativeLibs: String)
     // with the on-screen controls the game reads only their virtual gamepad, without them the real pads
     private external fun updateOnScreenControlsState(onScreenControlsActive : Boolean)
+    private external fun setTargetFPS(targetFPS : Int)
 
     override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
@@ -43,6 +44,8 @@ class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
         setPathToUserFolder("$pathToRootUserFolder${File.separator}$USER_FOLDER_NAME")
         setPathToNativeLibs(activity.applicationInfo.nativeLibraryDir)
         updateOnScreenControlsState(!preferencesStorage.hideScreenControls.value!!)
+        // the frames the engine makes, as many as the frame pacing settings' target (Swappy presents them)
+        setTargetFPS(preferencesStorage.framePacingTargetFPS.value!!)
     }
 
     override fun isMouseShown() = MouseCursorCanBeDrawn()
