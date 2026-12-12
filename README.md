@@ -13,6 +13,8 @@ This repository contains a collection of unofficial Android ports for the follow
 - **Widelands** ([widelands](https://github.com/widelands/widelands))
 - **Vanilla-Conquer** ([TheAssemblyArmada](https://github.com/TheAssemblyArmada/Vanilla-Conquer))
 - **Classic-RBDOOM-3-BFG** ([MadDeCoDeR](https://github.com/MadDeCoDeR/Classic-RBDOOM-3-BFG))
+- **Daikatana** ([Daikatana Restoration Project](https://github.com/atsb/daikatana-restoration-project))
+- **PREY (2006)** ([openPR06](https://github.com/themuffinator/openPR06))
 
 ---
 
@@ -158,13 +160,26 @@ Connection is working without issues even between PC and android devices, use ta
 - **Memory Optimization (Texture Shrinking):** Enable texture shrinking (skipping MIP-map levels) in the launcher to save 200-300 MB of RAM. 
 - **Credits:** Integrates renderer code from [glKarin](https://github.com/glKarin/com.n0n3m4.diii4a) and bugfixes from [emileb's dhewm3 port](https://github.com/emileb/d3es-multithread).
 
+### Daikatana (Daikatana Restoration Project)
+- **Game Data:** Requires your own copy of Daikatana (e.g. from Steam or GOG). In the launcher, select the Daikatana folder that contains the `data` folder.
+- **Rendering:** The game's original OpenGL renderer runs through gl4es (OpenGL ES 2.0) or NG-GL4ES (OpenGL ES 3.x). Vulkan rendering via ANGLE is optional.
+- **Features:** The game's own modules (physics, world, weapons, renderer, audio) are built as native Android libraries. Supports arm64-v8a, ARMv7 (armeabi-v7a) and x86_64.
+- **Source:** Based on the [Daikatana Restoration Project](https://github.com/atsb/daikatana-restoration-project) by atsb.
+
+### PREY (openPR06)
+- **Game Data:** Requires your own copy of PREY (2006). In the launcher, select the PREY folder that contains the `base` folder. openPR06's own data files are bundled with the app.
+- **Rendering:** A dedicated OpenGL ES 3.2 renderer written for tile-based mobile GPUs (no gl4es); requires OpenGL ES 3.2 support. Vulkan rendering via ANGLE is optional.
+- **Features:** Supports arm64-v8a, ARMv7 (armeabi-v7a) and x86_64.
+- **Licensing:** The engine is GPL v3; the game code derived from the PREY SDK is covered by the PREY SDK EULA. See [openPR06 licensing](https://github.com/themuffinator/openPR06/blob/main/LICENSING.md).
+- **Source:** Based on [openPR06](https://github.com/themuffinator/openPR06) by themuffinator, built on [openQ4](https://github.com/themuffinator/openQ4).
+
 ---
 
 ## Building from Source
 
 1. Clone the repository and open the root directory in Android Studio.
 2. Install **Python 3.x** (required for building native dependencies).
-3. *Highly Recommended:* Install [ccache](https://ccache.dev/) to drastically reduce compilation times for the 13 engines and native dependencies. (Windows users can use [Chocolatey](https://community.chocolatey.org/packages/ccache)).
+3. *Highly Recommended:* Install [ccache](https://ccache.dev/) to drastically reduce compilation times for the 15 engines and native dependencies. (Windows users can use [Chocolatey](https://community.chocolatey.org/packages/ccache)).
 4. Run the project.
 
 > **Important:** Building from source is strictly supported only for **F-Droid** build variants. Google Play variants are proprietary due to Crashlytics integration.
@@ -209,6 +224,10 @@ Widelands engine source code: [Licence](https://github.com/widelands/widelands/b
 Vanilla-Conquer engine source code: [Licence](https://github.com/TheAssemblyArmada/Vanilla-Conquer/blob/vanilla/License.txt)  https://github.com/TheAssemblyArmada/Vanilla-Conquer
 
 Classic-RBDOOM-3-BFG engine source code: [Licence](https://github.com/MadDeCoDeR/Classic-RBDOOM-3-BFG/blob/master/COPYING.txt) https://github.com/MadDeCoDeR/Classic-RBDOOM-3-BFG
+
+Daikatana Restoration Project source code: https://github.com/atsb/daikatana-restoration-project
+
+openPR06 engine source code: [Licence](https://github.com/themuffinator/openPR06/blob/main/LICENSING.md) 	https://github.com/themuffinator/openPR06
 
 Glslang: [Licence](https://github.com/KhronosGroup/glslang/blob/main/LICENSE.txt) 	https://github.com/KhronosGroup/glslang
 
@@ -455,6 +474,8 @@ https://github.com/notenoughsp/Doom64EX-Plus
 https://github.com/TheCockatrice/GZSelaco
 
 https://github.com/atsb/daikatana-restoration-project
+
+https://github.com/themuffinator/openPR06
 
 *All UZDoom and Doom credits belong to the original authors (id Software, Raven Software, Rogue Software, Digital Café, Nash Muhandes).*
 
