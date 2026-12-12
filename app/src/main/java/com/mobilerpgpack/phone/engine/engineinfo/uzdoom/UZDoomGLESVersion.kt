@@ -4,12 +4,12 @@ package com.mobilerpgpack.phone.engine.engineinfo.uzdoom
 // still accepted from old preferences and mapped to OpenGLES_3_0.
 enum class UZDoomGLESVersion (val value : Int){
     OpenGLES_2_0 (2),
-    OpenGLES_3_0 (3);
+    OpenGLES_3_2 (3);
 
     companion object {
         val stringCollection = entries.map { it.toString() }.toList()
 
         fun fromStoredName(name: String?): UZDoomGLESVersion =
-            entries.firstOrNull { it.name == name } ?: OpenGLES_3_0
+            entries.firstOrNull { it.name == name } ?: OpenGLES_3_2
     }
 }
