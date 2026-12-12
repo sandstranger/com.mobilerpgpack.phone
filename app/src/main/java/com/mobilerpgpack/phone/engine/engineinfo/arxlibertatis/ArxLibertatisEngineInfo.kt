@@ -24,7 +24,7 @@ class ArxLibertatisEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
 
     override val pathToResource: String get() = arxPreferenceStorage.pathToArxFatalisFolder.value!!
     override val commandLineParams get() = arxPreferenceStorage.arxLibertatisCommandLineArgs.value!!
-    override val targetGLESVersion= GLES_300_VERSION
+    override val targetGLESVersion= GLES_320_VERSION
     override val enableNGGL4ESSimpleShaderConv = true
     override val gl4esShaderCacheFolderName = "arx_libertatis_gl4es_cache"
     override val loadGL4ES = false

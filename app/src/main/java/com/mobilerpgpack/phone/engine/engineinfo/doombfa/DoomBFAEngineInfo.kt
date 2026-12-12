@@ -46,7 +46,6 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     override val commandLineParams: String get() = doomBFAPreferenceStorage.commandLineArgs.value!!
     override val loadGL4ES = false
     override val callExitProcessOnDestroy = true
-    override val targetGLESVersion get() = preferencesStorage.targetGLESVersion.value!!.glesIntVersion
     override val mouseButtonsEventsCanBeInvoked: Boolean get() = needToInvokeMouseButtonsEvents()
 
     private external fun setPathsToResources (pathToHomeFolder : String, pathToResourcesFolder : String)
@@ -80,7 +79,7 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
                 textureCacheDir.absolutePath)
             updateGLSynchronizationState(enableGLSynchronization.value!!)
         }
-        setGLESVersion(GLES_300_VERSION)
+        setGLESVersion(GLES_320_VERSION)
         activity.supportedRefreshRates.toIntArray().apply {
             setRefreshRates(this, size)
         }

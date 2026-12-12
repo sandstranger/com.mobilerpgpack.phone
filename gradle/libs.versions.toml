@@ -33,11 +33,11 @@ runtimeLivedata = "1.13.1"
 slf4jApi = "2.0.20"
 ui = "1.13.1"
 navigationCompose = "2.10.2"
-zip4j = "2.11.6"
+zip4j = "2.12.0"
 runtime = "1.13.1"
 window = "1.5.1"
 googleServices = "4.6.0"
-firebaseBom = "35.2.0"
+firebaseBom = "35.3.0"
 
 [libraries]
 androidx-compose-material-icons-extended-android = { module = "androidx.compose.material:material-icons-extended-android", version.ref = "materialIconsExtendedAndroid" }

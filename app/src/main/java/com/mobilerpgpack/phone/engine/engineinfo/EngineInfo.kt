@@ -94,7 +94,7 @@ abstract class EngineInfo(
     protected open val commandLineParams : String = ""
     protected abstract val pathToResource : String
     protected open val loadGL4ES : Boolean = true
-    protected open val targetGLESVersion : Int = GLES_300_VERSION
+    protected open val targetGLESVersion : Int = GLES_320_VERSION
     protected open val enableGyroscope : Boolean get() = preferencesStorage.enableGyroscope.value!!
     override val callExitProcessOnDestroy : Boolean = true
     protected open val enableNGGL4ESSimpleShaderConv = false
