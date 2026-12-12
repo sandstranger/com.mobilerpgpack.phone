@@ -2,9 +2,9 @@ package com.mobilerpgpack.phone.engine
 
 enum class GlesRenderVersions {
     OpenGLES_2_0,
-    OpenGLES_3_0;
+    OpenGLES_3_2;
 
     companion object{
-        val DefaultValue = OpenGLES_3_0
+        val DefaultValue = OpenGLES_3_2
     }
 }
