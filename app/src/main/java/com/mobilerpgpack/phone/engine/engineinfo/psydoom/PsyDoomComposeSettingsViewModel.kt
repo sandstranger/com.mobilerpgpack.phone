@@ -550,7 +550,7 @@ class PsyDoomComposeSettingsViewModel : IniViewModel() {
     companion object {
         // 'GlesRendererVersion' in graphics_cfg.ini: 2 is OpenGL ES 2.0, anything else (3, or not set yet) OpenGL ES 3.0
         fun glesRenderVersionFromIniValue(value: Int): GlesRenderVersions =
-            if (value == 2) GlesRenderVersions.OpenGLES_2_0 else GlesRenderVersions.OpenGLES_3_0
+            if (value == 2) GlesRenderVersions.OpenGLES_2_0 else GlesRenderVersions.OpenGLES_3_2
     }
 
     override fun reloadIniFiles (){

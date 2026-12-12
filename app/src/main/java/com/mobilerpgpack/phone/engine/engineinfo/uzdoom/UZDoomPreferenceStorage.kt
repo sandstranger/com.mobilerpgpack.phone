@@ -26,7 +26,7 @@ class UZDoomPreferenceStorage : PreferencesStorage() {
     val enableETC2TextureCache = getBooleanValue(enableETC2TextureCachePrefsKey, true)
     val uzDoomGLESVersion = getStringValue(
         uzDoomGLESVersionPrefsKey,
-        UZDoomGLESVersion.OpenGLES_3_0.toString()
+        UZDoomGLESVersion.OpenGLES_3_2.toString()
     )
     val uZDoomCommandLineArgsString = getStringValue(uZDoomCommandLineArgsPrefsKey)
     val uzDoomEngineVersion= getEnumValue(uzDoomEngineVersionPrefsKey,
