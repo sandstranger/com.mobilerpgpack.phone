@@ -33,6 +33,7 @@
 
 
 
+
 #define DIFFERENT_DEPTH_RESOLUTIONS 0
 #define USE_DEPTH_PEEL 0
 #define CS_Z_PACKED_TOGETHER 0
@@ -41,13 +42,16 @@
 #define USE_OCT16 0
 #define USE_MIPMAPS 1
 
-// The mobile path uses fewer taps and a prime spiral count to reduce texture
-// and arithmetic work while retaining a well-distributed sampling pattern.
+// The mobile path uses fewer taps and a prime spiral count (the app's renderprogs optimization pass)
 #if defined( TBR_MOBILE )
 #define NUM_SAMPLES 8
 #define NUM_SPIRAL_TURNS 5
 #else
+// Total number of direct samples to take at each pixel
 #define NUM_SAMPLES 11
+
+// This is the number of turns around the circle that the spiral pattern makes.  This should be prime to prevent
+// taps from lining up.  This particular choice was tuned for NUM_SAMPLES == 9
 #define NUM_SPIRAL_TURNS 7
 #endif
 
@@ -97,14 +101,15 @@ const float projScale = 500.0;
 // *INDENT-OFF*
 uniform sampler2D samp0 : register( s0 ); // view normal/roughness
 uniform sampler2D samp1 : register( s1 ); // view depth
- 
+uniform sampler2D samp2	: register( s2 ); // blue noise 256
+
 #define CS_Z_buffer		samp1
- 
+
 struct PS_IN
 {
 	float2 texcoord0 : TEXCOORD0_centroid;
 };
- 
+
 struct PS_OUT 
 {
 	float4 color : COLOR;
@@ -112,7 +117,21 @@ struct PS_OUT
 // *INDENT-ON*
 
 
+float BlueNoise( float2 n, float x )
+{
+	float noise = tex2D( samp2, n.xy * rpJitterTexOffset.xy ).r;
 
+#if TEMPORALLY_VARY_TAPS
+	noise = fract( noise + 0.61803398875 * rpJitterTexOffset.z * x );
+#else
+	noise = fract( noise );
+#endif
+
+	//noise = RemapNoiseTriErp( noise );
+	//noise = noise * 2.0 - 0.5;
+
+	return noise;
+}
 
 /** Used for packing Z into the GB channels */
 // float CSZToKey( float z )
@@ -125,10 +144,10 @@ void packKey( float key, out float2 p )
 {
 	// Round to the nearest 1/256.0
 	float temp = floor( key * 256.0 );
-	
+
 	// Integer part
 	p.x = temp * ( 1.0 / 256.0 );
-	
+
 	// Fractional part
 	p.y = key * 256.0 - temp;
 }
@@ -149,20 +168,19 @@ float3 reconstructNonUnitCSFaceNormal( float3 C )
 float3 reconstructCSPosition( float2 S, float z )
 {
 	float4 P;
-	//P.z = z * 2.0 - 1.0;
-	//P.xy = S * 2.0 - 1.0;
-	//P.w = 1.0;
-    P = float4(S * rpScreenCorrectionFactor.xy, z, 1.0) * 4.0 - 1.0;
-	
+	P.z = z * 2.0 - 1.0;
+	P.xy = ( S * rpWindowCoord.xy ) * 2.0 - 1.0;
+	P.w = 1.0;
+
 	float4 csP;
 	csP.x = dot4( P, rpModelMatrixX );
 	csP.y = dot4( P, rpModelMatrixY );
 	csP.z = dot4( P, rpModelMatrixZ );
 	csP.w = dot4( P, rpModelMatrixW );
-	
+
 	csP.xyz /= csP.w;
-	
-    return (csP.xyz * 0.5) + 0.5;
+
+	return csP.xyz;
 }
 
 float3 sampleNormal( sampler2D normalBuffer, int2 ssC, int mipLevel )
@@ -174,15 +192,28 @@ float3 sampleNormal( sampler2D normalBuffer, int2 ssC, int mipLevel )
 #endif
 }
 
+/** Returns a unit vector and a screen-space radius for the tap on a unit disk
+    (the caller should scale by the actual disk radius) */
+float2 tapLocation( int sampleNumber, float spinAngle, out float ssR )
+{
+	// Radius relative to ssR
+	float alpha = ( float( sampleNumber ) + 0.5 ) * ( 1.0 / float( NUM_SAMPLES ) );
+	float angle = alpha * ( float( NUM_SPIRAL_TURNS ) * 6.28 ) + spinAngle;
+
+	ssR = alpha;
+	return float2( cos( angle ), sin( angle ) );
+}
+
+
 /** Read the camera-space position of the point at screen-space pixel ssP */
 float3 getPosition( int2 ssP, sampler2D cszBuffer )
 {
 	float3 P;
 	P.z = texelFetch( cszBuffer, ssP, 0 ).r;
-	
+
 	// Offset to pixel center
 	P = reconstructCSPosition( float2( ssP ) + float2( 0.5 ), P.z );
-	
+
 	return P;
 }
 
@@ -195,13 +226,13 @@ void computeMipInfo( float ssR, int2 ssP, sampler2D cszBuffer, out int mipLevel,
 #else
 	mipLevel = clamp( int( floor( log2( ssR ) ) ) - LOG_MAX_OFFSET, 0, MAX_MIP_LEVEL );
 #endif
-	
+
 	// We need to divide by 2^mipLevel to read the appropriately scaled coordinate from a MIP-map.
 	// Manually clamp to the texture size because texelFetch bypasses the texture unit
-	
+
 	// used in newer radiosity
 	//mipP = ssP >> mipLevel;
-	
+
 	mipP = clamp( ssP >> mipLevel, int2( 0 ), textureSize( cszBuffer, mipLevel ) - int2( 1 ) );
 }
 
@@ -210,13 +241,13 @@ void computeMipInfo( float ssR, int2 ssP, sampler2D cszBuffer, out int mipLevel,
 float3 getOffsetPosition( int2 issC, float2 unitOffset, float ssR, sampler2D cszBuffer, float invCszBufferScale )
 {
 	int2 ssP = int2( ssR * unitOffset ) + issC;
-	
+
 	float3 P;
-	
+
 	int mipLevel;
 	int2 mipP;
 	computeMipInfo( ssR, ssP, cszBuffer, mipLevel, mipP );
-	
+
 #if USE_MIPMAPS
 	// RB: this is the key for fast ambient occlusion - use a hierarchical depth buffer
 	// for more information see McGuire12SAO.pdf - Scalable Ambient Obscurance
@@ -225,11 +256,11 @@ float3 getOffsetPosition( int2 issC, float2 unitOffset, float ssR, sampler2D csz
 #else
 	P.z = texelFetch( cszBuffer, ssP, 0 ).r;
 #endif
-	
+
 	// Offset to pixel center
 	P = reconstructCSPosition( float2( ssP ) + float2( 0.5 ), P.z );
 	//P = reconstructCSPosition( ( float2( ssP ) + float2( 0.5 ) ) * invCszBufferScale, P.z );
-	
+
 	return P;
 }
 
@@ -239,7 +270,7 @@ float fallOffFunction( float vv, float vn, float epsilon )
 	// Note large epsilon to avoid overdarkening within cracks
 	//  Assumes the desired result is intensity/radius^6 in main()
 	// return float(vv < radius2) * max((vn - bias) / (epsilon + vv), 0.0) * radius2 * 0.6;
-	
+
 	// B: Smoother transition to zero (lowers contrast, smoothing out corners). [Recommended]
 #if HIGH_QUALITY
 	// Epsilon inside the sqrt for rsqrt operation
@@ -251,13 +282,13 @@ float fallOffFunction( float vv, float vn, float epsilon )
 	float f = max( radius2 - vv, 0.0 );
 	return f * f * f * max( ( vn - bias ) / ( epsilon + vv ), 0.0 );
 #endif
-	
+
 	// C: Medium contrast (which looks better at high radii), no division.  Note that the
 	// contribution still falls off with radius^2, but we've adjusted the rate in a way that is
 	// more computationally efficient and happens to be aesthetically pleasing.  Assumes
 	// division by radius^6 in main()
 	//return 4.0 * max(1.0 - vv * invRadius2, 0.0) * max(vn - bias, 0.0);
-	
+
 	// D: Low contrast, no division operation
 	//return 2.0 * float(vv < radius * radius) * max(vn - bias, 0.0);
 }
@@ -270,7 +301,7 @@ float aoValueFromPositionsAndNormal( float3 C, float3 n_C, float3 Q )
 	float vv = dot( v, v );
 	float vn = dot( v, n_C );
 	const float epsilon = 0.001;
-	
+
 	// Without the angular adjustment term, surfaces seen head on have less AO
 	return fallOffFunction( vv, vn, epsilon ) * lerp( 1.0, max( 0.0, 1.5 * n_C.z ), 0.35 );
 }
@@ -287,20 +318,24 @@ float aoValueFromPositionsAndNormal( float3 C, float3 n_C, float3 Q )
 
     When sampling from the peeled depth buffer, make sure ssDiskRadius has been premultiplied by cszBufferScale
 */
-float sampleAO( int2 issC, in float3 C, in float3 n_C, in float ssDiskRadius, in float ssR, in float2 unitOffset, in sampler2D cszBuffer, in float invCszBufferScale )
+float sampleAO( int2 issC, in float3 C, in float3 n_C, in float ssDiskRadius, in int tapIndex, in float randomPatternRotationAngle, in sampler2D cszBuffer, in float invCszBufferScale )
 {
+	// Offset on the unit disk, spun for this pixel
+	float ssR;
+	float2 unitOffset = tapLocation( tapIndex, randomPatternRotationAngle, ssR );
+
 	// Ensure that the taps are at least 1 pixel away
 	ssR = max( 0.75, ssR * ssDiskRadius );
-	
+
 #if (CS_Z_PACKED_TOGETHER != 0)
 	vec3 Q0, Q1;
 	getOffsetPositions( ssC, unitOffset, ssR, cszBuffer, Q0, Q1 );
-	
+
 	return max( aoValueFromPositionsAndNormal( C, n_C, Q0 ), aoValueFromPositionsAndNormal( C, n_C, Q1 ) );
 #else
 	// The occluding point in camera space
-	float3 Q = getOffsetPosition( issC, unitOffset, ssR, cszBuffer, invCszBufferScale );
-	
+	vec3 Q = getOffsetPosition( issC, unitOffset, ssR, cszBuffer, invCszBufferScale );
+
 	return aoValueFromPositionsAndNormal( C, n_C, Q );
 #endif
 }
@@ -313,29 +348,29 @@ const float MIN_RADIUS = 3.0; // pixels
 void main( PS_IN fragment, out PS_OUT result )
 {
 	result.color = float4( 1.0, 0.0, 0.0, 1.0 );
-	
+
 #if 0
 	if( fragment.texcoord0.x < 0.5 )
 	{
 		discard;
 	}
 #endif
-	
+
 	// Pixel being shaded
-    //float2 ssC = fragment.texcoord0 * rpScreenCorrectionFactor.xy;
-	//int2 ssP = int2( ssC.x * rpScreenCorrectionFactor.z, ssC.y * rpScreenCorrectionFactor.w );
-	
-    int2 ssP = int2(gl_FragCoord.xy);
-	
+	float2 ssC = fragment.texcoord0 * rpScreenCorrectionFactor.xy;
+	int2 ssP = int2( ssC.x * rpWindowCoord.z, ssC.y * rpWindowCoord.w );
+
+	//int2 ssP = int2( gl_FragCoord.xy );
+
 	// World space point being shaded
-	float3 C = getPosition( ssP, CS_Z_buffer );
-	
+	vec3 C = getPosition( ssP, CS_Z_buffer );
+
 	//float z = length( C - rpGlobalEyePos.xyz );
 	//bilateralKey = CSZToKey( C.z );
 	//packKey( CSZToKey( C.z ), bilateralKey );
-	
+
 	//float key = CSZToKey( C.z );
-	
+
 #if 0
 	if( key >= 1.0 )
 	{
@@ -343,21 +378,21 @@ void main( PS_IN fragment, out PS_OUT result )
 		return;
 	}
 #endif
-	
+
 	visibility = 0.0;
-	
+
 #if 1
 	float3 n_C = sampleNormal( samp0, ssP, 0 );
-	
-	if( dot( n_C, n_C ) < 0.0001 )
+
+	if( length( n_C ) < 0.01 )
 	{
 		visibility = 1.0;
 		return;
 	}
-	
+
 	n_C = normalize( n_C );
 	//n_C = -n_C;
-	
+
 #else
 	// Reconstruct normals from positions.
 	float3 n_C = reconstructNonUnitCSFaceNormal( C );
@@ -376,18 +411,25 @@ void main( PS_IN fragment, out PS_OUT result )
 		n_C = normalize( -n_C );
 	}
 #endif
-	
+
+#if 1
+	float randomPatternRotationAngle = BlueNoise( float2( ssP.xy ), 10.0 ) * 10.0;
+	//float randomPatternRotationAngle = InterleavedGradientNoise( ssP.xy ) * 10.0;
+#else
+
 	// Hash function used in the HPG12 AlchemyAO paper
 	float randomPatternRotationAngle = float( ( ( 3 * ssP.x ) ^ ( ssP.y + ssP.x * ssP.y ) )
 #if TEMPORALLY_VARY_TAPS
-									   + rpJitterTexOffset.x
+									   + rpJitterTexOffset.z
 #endif
 											) * 10.0;
-											
+
+#endif
+
 	// Choose the screen-space sample radius
 	// proportional to the projected area of the sphere
 	float ssDiskRadius = -projScale * radius / C.z;
-	
+
 #if 1
 	if( ssDiskRadius <= MIN_RADIUS )
 	{
@@ -396,28 +438,19 @@ void main( PS_IN fragment, out PS_OUT result )
 		return;
 	}
 #endif
-	
+
 #if USE_DEPTH_PEEL == 1
 #if DIFFERENT_DEPTH_RESOLUTIONS == 1
 	float unpeeledToPeeledScale = 1.0 / peeledToUnpeeledScale;
 #endif
 #endif
-	
+
 	float sum = 0.0;
-	const float spiralAngle = float( NUM_SPIRAL_TURNS ) * 6.28;
-	const float spiralAngleStep = spiralAngle / float( NUM_SAMPLES );
-	const float firstSampleAngle = randomPatternRotationAngle + ( 0.5 / float( NUM_SAMPLES ) ) * spiralAngle;
-	const float2 spiralStep = float2( cos( spiralAngleStep ), sin( spiralAngleStep ) );
-	float2 tapDirection = float2( cos( firstSampleAngle ), sin( firstSampleAngle ) );
 	for( int i = 0; i < NUM_SAMPLES; ++i )
 	{
-		float tapRadius = ( float( i ) + 0.5 ) / float( NUM_SAMPLES );
-		sum += sampleAO( ssP, C, n_C, ssDiskRadius, tapRadius, tapDirection, CS_Z_buffer, 1.0 );
-		tapDirection = float2(
-			tapDirection.x * spiralStep.x - tapDirection.y * spiralStep.y,
-			tapDirection.x * spiralStep.y + tapDirection.y * spiralStep.x );
+		sum += sampleAO( ssP, C, n_C, ssDiskRadius, i, randomPatternRotationAngle, CS_Z_buffer, 1.0 );
 	}
-	
+
 #if HIGH_QUALITY
 	float A = pow( max( 0.0, 1.0 - sqrt( sum * ( 3.0 / float( NUM_SAMPLES ) ) ) ), intensity );
 #else
@@ -426,14 +459,14 @@ void main( PS_IN fragment, out PS_OUT result )
 	// (x^0.2 + 1.2 * x^4)/2.2
 	//A = ( pow( A, 0.2 ) + 1.2 * A * A * A * A ) / 2.2;
 #endif
-	
+
 	// Visualize random spin distribution
 	//A = mod(randomPatternRotationAngle / (2 * 3.141592653589), 1.0);
-	
+
 	// Fade in as the radius reaches 2 pixels
 	visibility = lerp( 1.0, A, saturate( ssDiskRadius - MIN_RADIUS ) );
 	//visibility = A;
-	
+
 #if defined(BRIGHTPASS)
 	//result.color = float4( visibility, bilateralKey, 0.0, 1.0 );
 	//result.color = float4( bilateralKey, bilateralKey, bilateralKey, 1.0 );
