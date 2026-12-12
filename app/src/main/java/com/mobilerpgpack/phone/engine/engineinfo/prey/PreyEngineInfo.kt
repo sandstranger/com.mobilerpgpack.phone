@@ -8,7 +8,7 @@ import org.koin.core.qualifier.named
 import java.io.File
 
 // PREY (2006) on openPR06, the openQ4 engine with the PREY SDK's game code: arm64-v8a, armeabi-v7a, x86_64. Its
-// renderer is PREY's own OpenGL ES 3.0 tile renderer (librenderer-gles_<arch>: GLSL ES 3.00, PREY's ARB programs
+// renderer is PREY's own OpenGL ES 3.2 tile renderer (librenderer-gles_<arch>: GLSL ES 3.20, PREY's ARB programs
 // rewritten, no gl4es), on the driver's EGL or ANGLE's, frame pacing through Swappy. The engine opens its game and
 // renderer modules (libgame_<arch>, librenderer-gles_<arch>: arm64, arm32, x64) itself from the app's native library
 // directory.
