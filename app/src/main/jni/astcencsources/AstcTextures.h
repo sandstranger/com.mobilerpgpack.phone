@@ -108,8 +108,11 @@ bool EncodeChain(const uint8_t *pixels, int w, int h, size_t pitch, Order order,
 // alpha still misses by more, or on an error: the caller uploads the image uncompressed then. On Doom 64's 2626 PNG
 // textures with alpha, 4x4: "fastest" missed by more than 16 in 38 of them, "medium" by 9 at most.
 // alphaError (may be null) gets the largest alpha error of the blocks at 'out'; retried whether "medium" was needed.
+// alphaFloor (0: none): every fully transparent texel (alpha 0) of the source must decode below it, whatever
+// maxAlphaError allows - an alpha test or a discard at that threshold keeps the transparent texels out (a mip level's
+// soft alpha may then be checked with a looser maxAlphaError). A texel crossing it counts as an error of 256.
 bool EncodeCheckedAlpha(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Footprint f, int maxAlphaError,
-                        uint8_t *out, int *alphaError = nullptr, bool *retried = nullptr);
+                        uint8_t *out, int *alphaError = nullptr, bool *retried = nullptr, int alphaFloor = 0);
 
 // Whether every texel of the image has alpha 255
 bool IsOpaque(const uint8_t *pixels, int w, int h, size_t pitch);

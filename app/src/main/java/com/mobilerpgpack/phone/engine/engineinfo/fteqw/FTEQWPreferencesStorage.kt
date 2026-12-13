@@ -1,6 +1,7 @@
 package com.mobilerpgpack.phone.engine.engineinfo.fteqw
 
 import com.mobilerpgpack.phone.engine.engineinfo.perfectdark.PerfectDarkRomVersions
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettings
 import com.mobilerpgpack.phone.utils.PreferencesStorage
 import com.mobilerpgpack.phone.utils.sharesprefs.booleanPreferencesKey
 import com.mobilerpgpack.phone.utils.sharesprefs.enumPreferencesKey
@@ -70,4 +71,10 @@ class FTEQWPreferencesStorage : PreferencesStorage() {
     val pathToCustomGameManifest = getStringValue(pathToCustomGameManifestPrefsKey)
     val commandLineArgs = getStringValue(commandLineArgsPrefsKey)
     val fteqwUIScale = getFloatValue(fteqwUIScalePrefsKey, 3.5f)
+
+    // The ASTC textures of the OpenGL ES 3.2 renderer (engine/client/image_astcenc.cpp): kept on disk or not, their block
+    // size and quality (the OpenGL ES 2.0 renderer keeps its textures as they are)
+    val enableFTEQWASTCTextureCachePrefsKey = booleanPreferencesKey("enable_astc_fteqw_texture_cache")
+    val enableFTEQWASTCTextureCache = getBooleanValue(enableFTEQWASTCTextureCachePrefsKey, true)
+    val fteqwAstcTextureSettings by lazy { AstcTextureSettings(this, "fteqw") }
 }

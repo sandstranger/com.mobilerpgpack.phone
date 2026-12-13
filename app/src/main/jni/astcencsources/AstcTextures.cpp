@@ -551,7 +551,8 @@ bool EncodeAtQuality(const uint8_t *pixels, int w, int h, size_t pitch, Order or
 
 // The largest difference between the alpha of the blocks at 'blocks' (Content::ColorAlpha, compressed at 'quality' with
 // the context of that key) decoded and the source's; 256 when they cannot be decoded
-int MaxAlphaError(const uint8_t *blocks, int w, int h, Footprint f, int quality, const uint8_t *pixels, size_t pitch) {
+int MaxAlphaError(const uint8_t *blocks, int w, int h, Footprint f, int quality, const uint8_t *pixels, size_t pitch,
+                  int alphaFloor) {
     const size_t rowBytes = static_cast<size_t>(w) * 4;
     if (pitch == 0) {
         pitch = rowBytes;
@@ -597,6 +598,9 @@ int MaxAlphaError(const uint8_t *blocks, int w, int h, Footprint f, int quality,
             if (error > worst) {
                 worst = error;
             }
+            if (alphaFloor > 0 && *src == 0 && *dec >= alphaFloor) {
+                return 256;    // (a transparent texel would come through the alpha test)
+            }
         }
     }
     return worst;
@@ -613,14 +617,14 @@ bool Encode(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Foot
 }
 
 bool EncodeCheckedAlpha(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Footprint f, int maxAlphaError,
-                        uint8_t *out, int *alphaError, bool *retried) {
+                        uint8_t *out, int *alphaError, bool *retried, int alphaFloor) {
     if (retried != nullptr) {
         *retried = false;
     }
     int error = 256;
     const int quality = GetSettings().quality;
     if (EncodeAtQuality(pixels, w, h, pitch, order, f, Content::ColorAlpha, false, quality, out)) {
-        error = MaxAlphaError(out, w, h, f, quality, pixels, pitch);
+        error = MaxAlphaError(out, w, h, f, quality, pixels, pitch, alphaFloor);
     }
     if (error > maxAlphaError && quality < CHECKED_ALPHA_RETRY_QUALITY) {
         if (retried != nullptr) {
@@ -629,7 +633,7 @@ bool EncodeCheckedAlpha(const uint8_t *pixels, int w, int h, size_t pitch, Order
         error = 256;
         if (EncodeAtQuality(pixels, w, h, pitch, order, f, Content::ColorAlpha, false, CHECKED_ALPHA_RETRY_QUALITY,
                             out)) {
-            error = MaxAlphaError(out, w, h, f, CHECKED_ALPHA_RETRY_QUALITY, pixels, pitch);
+            error = MaxAlphaError(out, w, h, f, CHECKED_ALPHA_RETRY_QUALITY, pixels, pitch, alphaFloor);
         }
     }
     if (alphaError != nullptr) {

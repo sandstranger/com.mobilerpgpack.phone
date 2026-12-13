@@ -93,6 +93,9 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
     // native C ABI in libftedroid (engine/gl/gl_shadercache.c): where linked GLSL program binaries are kept.
     // Must be set before the renderer starts; no GL work happens in it.
     private external fun FTE_SetShaderCacheDirectory(path : String)
+    // libftedroid (engine/client/image_astcenc.cpp): the ASTC texture cache of the OpenGL ES 3.2 renderer on or off, and
+    // its folder; taken at the first texture
+    private external fun setTextureCacheData (enableTextureCache : Boolean, pathToTextureCacheDir : String)
 
     override fun initialize(activity: ComponentActivity) {
         super.initialize(activity)
@@ -103,6 +106,9 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
 
     override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
+        // The ASTC block size and quality (process environment, read by AstcTextures at its first texture): first,
+        // before any call into the engine, so setenv never races its getenv
+        fteQWPrefsStorage.fteqwAstcTextureSettings.applyToEnvironment()
         Native.register(FTEQWEngineInfo::class.java, mainLibraryName)
         setPathsToResources(homeDirFile.absolutePath,pathToBaseGameDirectory,
             activity.applicationInfo.nativeLibraryDir)
@@ -117,6 +123,11 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
                 it.mkdirs()
             }
             FTE_SetShaderCacheDirectory(it.absolutePath)
+        }
+        // the ASTC textures of the OpenGL ES 3.2 renderer, in the app's cache folder
+        File(activity.cacheDir, ASTC_TEXTURE_CACHE_DIR).also {
+            it.mkdirs()
+            setTextureCacheData(fteQWPrefsStorage.enableFTEQWASTCTextureCache.value!!, it.absolutePath)
         }
         setQuake2LibraryName(getQuake2NativeLibraryName() + ".so")
     }
@@ -209,5 +220,6 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
         private const val MANIFEST_COMMAND = "-manifest"
         private const val FTEQW_CONFIGS_DIR = "FTEQW"
         private const val SHADER_CACHE_DIR = "fteqw_glsl_cache"
+        private const val ASTC_TEXTURE_CACHE_DIR = "fteqw_astc_texture_cache"
     }
 }

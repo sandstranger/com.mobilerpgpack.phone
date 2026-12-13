@@ -11,6 +11,7 @@ import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawCommandLinePreferences
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawHorizontalDivider
 import com.mobilerpgpack.phone.ui.items.prefsitems.ListPreferenceItem
@@ -82,5 +83,16 @@ class PerfectDarkComposeSettings : IEngineUIController {
         SwitchPreferenceItem(stringResource(R.string.skip_perfect_dark_intro_cutscenes),
             preferencesStorage.skipIntroCutScenes,
             preferencesStorage.skipIntroCutScenesPrefsKey.name)
+
+        DrawHorizontalDivider()
+
+        // the ASTC textures (each item ends with a divider)
+        SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
+            preferencesStorage.enablePerfectDarkASTCTextureCache,
+            preferencesStorage.enablePerfectDarkASTCTextureCachePrefsKey.name)
+
+        DrawHorizontalDivider()
+
+        AstcTextureSettingsItems(preferencesStorage.perfectDarkAstcTextureSettings)
     }
 }

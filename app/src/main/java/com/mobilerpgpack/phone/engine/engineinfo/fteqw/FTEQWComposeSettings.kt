@@ -21,6 +21,7 @@ import androidx.navigation.NavHostController
 import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.engine.engineinfo.uzdoom.UZDoomRenderAPI
 import com.mobilerpgpack.phone.ui.getButtonsColors
 import com.mobilerpgpack.phone.ui.getOnPrimaryColor
@@ -271,5 +272,15 @@ class FTEQWComposeSettings : IEngineUIController {
                 }
             }
         }
+
+        DrawHorizontalDivider()
+
+        // the OpenGL ES 3.2 renderer's ASTC textures (each item ends with a divider)
+        SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
+            prefsStorage.enableFTEQWASTCTextureCache, prefsStorage.enableFTEQWASTCTextureCachePrefsKey.name)
+
+        DrawHorizontalDivider()
+
+        AstcTextureSettingsItems(prefsStorage.fteqwAstcTextureSettings)
     }
 }
