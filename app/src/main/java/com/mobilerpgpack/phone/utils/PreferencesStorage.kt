@@ -109,6 +109,11 @@ open class PreferencesStorage : SharedPrefsRepository(), KoinComponent {
     val enableDoom64ASTCTextureCachePrefsKey = booleanPreferencesKey("enable_astc_doom64_texture_cache")
     val enableDoom64ASTCTextureCache = getBooleanValue(enableDoom64ASTCTextureCachePrefsKey, true)
     val doom64AstcTextureSettings by lazy { AstcTextureSettings(this, "doom64") }
+    // The ASTC textures of Wolfenstein RPG's and Doom II RPG's OpenGL ES 3.2 path (GLAstc.cpp): kept on disk or not, their
+    // block size and quality (both engines share them; the OpenGL ES 2.0 path keeps its textures uncompressed)
+    val enableDoomRpgASTCTextureCachePrefsKey = booleanPreferencesKey("enable_astc_doomrpg_texture_cache")
+    val enableDoomRpgASTCTextureCache = getBooleanValue(enableDoomRpgASTCTextureCachePrefsKey, true)
+    val doomRpgAstcTextureSettings by lazy { AstcTextureSettings(this, "doomrpg") }
     val doom64NetworkMode = getEnumValue(
         doom64NetworkModePrefsKey, Doom64NetworkMode::class.java, Doom64NetworkMode.Disabled
     )

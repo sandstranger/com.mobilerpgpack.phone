@@ -35,6 +35,8 @@ class Doom2RpgComposeSettings : CommonDoomRpgComposeSettings() {
 
         DrawHorizontalDivider()
 
+        DrawAstcTextureSettings()
+
         super.DrawSettings(navController)
     }
 }

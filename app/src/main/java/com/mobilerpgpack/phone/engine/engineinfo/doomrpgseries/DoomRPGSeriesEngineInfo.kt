@@ -7,6 +7,7 @@ import com.mobilerpgpack.phone.translator.ITranslationManager
 import com.quantuminventions.customkeyboard.components.keyboard.CustomKeyboardView
 import com.sun.jna.Native
 import org.koin.core.component.inject
+import java.io.File
 
 abstract class DoomRPGSeriesEngineInfo(
     mainEngineLib: String,
@@ -19,6 +20,9 @@ abstract class DoomRPGSeriesEngineInfo(
     final override val keyboardInputType = CustomKeyboardView.KeyboardType.NUMBER_DECIMAL
     final override val enableGyroscope = false
     final override val enableNGGL4ESSimpleShaderConv = true
+    // The engines with ASTC textures on the OpenGL ES 3.2 path (GLAstc.cpp; Wolfenstein RPG, Doom II RPG): their cache's
+    // folder in the app's cache folder. null: none (Doom RPG)
+    protected open val astcTextureCacheFolderName : String? = null
 
     private external fun setEnableSDLTTFState (enableSDLTTF : Boolean)
     private external fun setEnableMachineTranslationState (enableMachineTranslation : Boolean)
@@ -32,6 +36,15 @@ abstract class DoomRPGSeriesEngineInfo(
 
     override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
+        astcTextureCacheFolderName?.let { folderName ->
+            // The ASTC block size and quality (process environment, read by AstcTextures at its first texture): first,
+            // before any call into the engine, so setenv never races its getenv
+            preferencesStorage.doomRpgAstcTextureSettings.applyToEnvironment()
+            val astcTextureCacheDir = File(activity.cacheDir, folderName)
+            astcTextureCacheDir.mkdirs()
+            AstcTextureCacheJnaLayer(mainLibraryName).setTextureCacheData(
+                preferencesStorage.enableDoomRpgASTCTextureCache.value!!, astcTextureCacheDir.absolutePath)
+        }
         Native.register(DoomRPGSeriesEngineInfo::class.java, mainLibraryName)
         val useSdlTTFForTextRendering = preferencesStorage.useSDLTTFForFontsRendering.value!!
         val enableMachineTranslation = preferencesStorage.enableGameMachineTextTranslation.value!!
@@ -41,5 +54,15 @@ abstract class DoomRPGSeriesEngineInfo(
     }
 
     override fun isMouseShown() = true
+
+    // The ASTC texture cache on or off, and its folder (GLAstc.cpp; taken at the first texture): registered for the
+    // engines that have it only (Doom RPG's library has no such function)
+    private class AstcTextureCacheJnaLayer (libraryName : String) {
+        external fun setTextureCacheData (enableTextureCache : Boolean, pathToTextureCacheDir : String)
+
+        init {
+            Native.register(AstcTextureCacheJnaLayer::class.java, libraryName)
+        }
+    }
 }
 

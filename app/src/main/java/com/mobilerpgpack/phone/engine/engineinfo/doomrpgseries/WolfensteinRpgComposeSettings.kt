@@ -28,6 +28,7 @@ class WolfensteinRpgComposeSettings : CommonDoomRpgComposeSettings(){
             preferencesStorage.setPathToWolfensteinRpgIpaFile(selectedPath)
         }
         DrawHorizontalDivider()
+        DrawAstcTextureSettings()
         super.DrawSettings(navController)
     }
 }

@@ -11,9 +11,9 @@ import com.mobilerpgpack.phone.utils.PreferencesStorage
 import com.mobilerpgpack.phone.utils.sharesprefs.stringPreferencesKey
 
 /**
- * The ASTC texture compression of an engine (Arx Libertatis, UZDoom, RBDOOM-3-BFG, openPR06): the block footprint of
- * the world's textures and astc-encoder's quality preset, kept per engine (keys "<prefix>_astc_block_size" and
- * "<prefix>_astc_quality").
+ * The ASTC texture compression of an engine (Arx Libertatis, UZDoom, RBDOOM-3-BFG, openPR06, Doom 64, Wolfenstein RPG and
+ * Doom II RPG): the block footprint of the world's textures and astc-encoder's quality preset, kept per engine (keys
+ * "<prefix>_astc_block_size" and "<prefix>_astc_quality").
  *
  * The engines' shared encoder (app/src/main/jni/astcencsources/AstcTextures) reads them from the process environment
  * once, at its first use: [applyToEnvironment] sets them before the engine starts, so every native library of the

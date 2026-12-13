@@ -12,6 +12,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavHostController
 import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.translator.ITranslationManager
 import com.mobilerpgpack.phone.translator.ITranslationModelsDownloader
 import com.mobilerpgpack.phone.translator.models.TranslationType
@@ -35,6 +36,21 @@ open class CommonDoomRpgComposeSettings :
     @Composable
     override fun DrawSettings(navController: NavHostController) {
         DrawTranslationModelSettings()
+    }
+
+    // The ASTC textures of the OpenGL ES 3.2 path (Wolfenstein RPG, Doom II RPG: GLAstc.cpp), each item with a divider after it
+    @Composable
+    protected fun DrawAstcTextureSettings() {
+        val preferencesStorage : PreferencesStorage = koinInject()
+        SwitchPreferenceItem(
+            stringResource(R.string.enable_astc_textures_cache),
+            preferencesStorage.enableDoomRpgASTCTextureCache,
+            preferencesStorage.enableDoomRpgASTCTextureCachePrefsKey.name
+        )
+
+        DrawHorizontalDivider()
+
+        AstcTextureSettingsItems(preferencesStorage.doomRpgAstcTextureSettings)
     }
 
     @Composable

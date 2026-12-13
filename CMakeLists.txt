@@ -386,7 +386,8 @@ include_directories("${APP_ROOT_DIR}/AndroidGraphicsLayer/include")
 
 set(SQUISH_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/jni/libsquish/lib/include")
 
-# ASTC LDR texture compression for the engines (Arx Libertatis, UZDoom, RBDOOM-3-BFG, openPR06): the astctex target
+# ASTC LDR texture compression for the engines (Arx Libertatis, UZDoom, RBDOOM-3-BFG, openPR06, Doom 64, Wolfenstein RPG,
+# Doom II RPG): the astctex target
 # (ARM's astc-encoder, submodule astcencsources/astc-encoder); before the engines, which link it
 add_subdirectory("${APP_ROOT_DIR}/astcencsources")
 add_subdirectory("${APP_ROOT_DIR}/AndroidGraphicsLayer")
