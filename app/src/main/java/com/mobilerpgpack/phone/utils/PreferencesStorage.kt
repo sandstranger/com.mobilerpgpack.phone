@@ -114,6 +114,11 @@ open class PreferencesStorage : SharedPrefsRepository(), KoinComponent {
     val enableDoomRpgASTCTextureCachePrefsKey = booleanPreferencesKey("enable_astc_doomrpg_texture_cache")
     val enableDoomRpgASTCTextureCache = getBooleanValue(enableDoomRpgASTCTextureCachePrefsKey, true)
     val doomRpgAstcTextureSettings by lazy { AstcTextureSettings(this, "doomrpg") }
+    // The ASTC textures of Widelands' OpenGL ES 3.2 path (graphic/gl/astc_textures.cc): kept on disk or not, their block
+    // size and quality (the OpenGL ES 2.0 path keeps its textures RGBA)
+    val enableWidelandsASTCTextureCachePrefsKey = booleanPreferencesKey("enable_astc_widelands_texture_cache")
+    val enableWidelandsASTCTextureCache = getBooleanValue(enableWidelandsASTCTextureCachePrefsKey, true)
+    val widelandsAstcTextureSettings by lazy { AstcTextureSettings(this, "widelands") }
     val doom64NetworkMode = getEnumValue(
         doom64NetworkModePrefsKey, Doom64NetworkMode::class.java, Doom64NetworkMode.Disabled
     )

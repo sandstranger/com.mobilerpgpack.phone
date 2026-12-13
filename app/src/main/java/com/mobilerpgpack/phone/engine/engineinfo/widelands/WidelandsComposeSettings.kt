@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavHostController
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.ui.items.EditTextItem
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawCommandLinePreferences
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawHorizontalDivider
@@ -39,6 +40,12 @@ class WidelandsComposeSettings : IEngineUIController {
                 widelandsScreenScale){
                 setFloatValue(widelandsScreenScalePrefeKey, it.coerceAtLeast(1.0f))
             }
+            DrawHorizontalDivider()
+            // the OpenGL ES 3.2 path's ASTC textures (each item ends with a divider)
+            SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
+                enableWidelandsASTCTextureCache, enableWidelandsASTCTextureCachePrefsKey.name)
+            DrawHorizontalDivider()
+            AstcTextureSettingsItems(widelandsAstcTextureSettings)
         }
         LoadingModelDialogWithCancel(
             show = vm.isLoading.getComposableValue(),
