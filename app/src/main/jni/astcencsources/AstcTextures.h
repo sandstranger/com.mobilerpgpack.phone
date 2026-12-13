@@ -33,8 +33,12 @@ struct Footprint {
 enum class Content : int {
     Color = 0,       // sampled through a linear (UNORM) ASTC format: astcenc's LDR profile
     ColorSRGB = 1,   // sampled through an sRGB ASTC format (the GPU linearizes): astcenc's LDR sRGB profile
-    NormalXY = 2     // a tangent space normal map, X in red, Y in green: stored as luminance X + alpha Y
+    NormalXY = 2,    // a tangent space normal map, X in red, Y in green: stored as luminance X + alpha Y
                      // (astcenc's normal map mode); sampled X from .r, Y from .a, Z rebuilt by the shader
+    ColorAlpha = 3   // colour whose alpha is tested or blended (sprites, masked walls, interface art with
+                     // transparency): a linear format as Color, the alpha's errors weighed 4 times the colour's
+                     // (astcenc's own weights let a 4x4 block of a sprite's edge miss its alpha by up to 186 of 255).
+                     // EncodeCheckedAlpha checks what comes out.
 };
 
 // The byte order of the 4 byte texels handed in
@@ -97,6 +101,15 @@ bool Encode(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Foot
 // may be null) gets where each level starts and the end.
 bool EncodeChain(const uint8_t *pixels, int w, int h, size_t pitch, Order order, int levels, Footprint f,
                  Content content, bool opaque, uint8_t *out, size_t *levelOffsets = nullptr);
+
+// An image whose transparency must survive (Content::ColorAlpha): compressed at the launcher's quality, decoded again
+// with astcenc's decoder (what the GPU decodes) and every texel's alpha compared with the source's. Over maxAlphaError,
+// compressed once more at "medium" (unless the launcher's quality is that or higher) and checked again. False when the
+// alpha still misses by more, or on an error: the caller uploads the image uncompressed then. On Doom 64's 2626 PNG
+// textures with alpha, 4x4: "fastest" missed by more than 16 in 38 of them, "medium" by 9 at most.
+// alphaError (may be null) gets the largest alpha error of the blocks at 'out'; retried whether "medium" was needed.
+bool EncodeCheckedAlpha(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Footprint f, int maxAlphaError,
+                        uint8_t *out, int *alphaError = nullptr, bool *retried = nullptr);
 
 // Whether every texel of the image has alpha 255
 bool IsOpaque(const uint8_t *pixels, int w, int h, size_t pitch);

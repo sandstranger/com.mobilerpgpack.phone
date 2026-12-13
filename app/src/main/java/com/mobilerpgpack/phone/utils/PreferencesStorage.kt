@@ -4,6 +4,7 @@ import android.content.Context
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.GlesRenderVersions
 import com.mobilerpgpack.phone.engine.engineinfo.doom64.Doom64NetworkMode
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettings
 import com.mobilerpgpack.phone.engine.engineinfo.widelands.WidelandsEngineInfo
 import com.mobilerpgpack.phone.main.KoinModulesProvider.Companion.SANDBOX_STORAGE_DIRECTORY_KEY
 import com.mobilerpgpack.phone.translator.models.TranslationType
@@ -103,6 +104,11 @@ open class PreferencesStorage : SharedPrefsRepository(), KoinComponent {
     val doom64AnisotropyTexturesValuePrefsKey = intPreferencesKey("doom64_anisotropy_textures_value")
 
     val doom64AnisotropyTexturesValue = getIntValue(doom64AnisotropyTexturesValuePrefsKey,2)
+    // The ASTC textures of the Doom 64 engines' OpenGL ES 3.2 path (gl_astc.cpp): kept on disk or not, their block size
+    // and quality (both engines share them; the OpenGL ES 2.0 path keeps its PNG textures uncompressed)
+    val enableDoom64ASTCTextureCachePrefsKey = booleanPreferencesKey("enable_astc_doom64_texture_cache")
+    val enableDoom64ASTCTextureCache = getBooleanValue(enableDoom64ASTCTextureCachePrefsKey, true)
+    val doom64AstcTextureSettings by lazy { AstcTextureSettings(this, "doom64") }
     val doom64NetworkMode = getEnumValue(
         doom64NetworkModePrefsKey, Doom64NetworkMode::class.java, Doom64NetworkMode.Disabled
     )

@@ -304,6 +304,11 @@ bool EnsureContext(ContextSlot &slot, unsigned threads) {
                             kQualityPresets[key.quality], flags, &config) != ASTCENC_SUCCESS) {
         return false;
     }
+    if (content == Content::ColorAlpha) {
+        // (measured on Doom 64's textures with alpha, 4x4 "fastest": weight 1 missed by up to 186, 4 by up to 82 with no
+        // texel crossing an alpha test of 0.2, 8 and 16 no better)
+        config.cw_a_weight = 4.0f;
+    }
     astcenc_context *context = nullptr;
     const astcenc_error error = astcenc_context_alloc(&config, threads, &context, nullptr);
     if (error != ASTCENC_SUCCESS) {
@@ -456,9 +461,13 @@ const char *Describe() {
 
 // --- compression ----------------------------------------------------------------------------------------------------------
 
-bool Encode(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Footprint f, Content content, bool opaque,
-            uint8_t *out) {
-    if (pixels == nullptr || out == nullptr || w <= 0 || h <= 0 || !IsFootprint(f.x, f.y)) {
+namespace {
+
+// Encode with the preset given (0 fastest .. 3 thorough) instead of the launcher's
+bool EncodeAtQuality(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Footprint f, Content content,
+                     bool opaque, int quality, uint8_t *out) {
+    if (pixels == nullptr || out == nullptr || w <= 0 || h <= 0 || !IsFootprint(f.x, f.y) || quality < 0 ||
+        quality > 3) {
         return false;
     }
     const uint64_t startNs = NowNs();
@@ -493,7 +502,7 @@ bool Encode(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Foot
     const astcenc_swizzle swizzle = SwizzleFor(order, content, opaque);
     const size_t size = LevelSize(w, h, f);
 
-    const ContextKey key{f.x, f.y, static_cast<int>(content), GetSettings().quality};
+    const ContextKey key{f.x, f.y, static_cast<int>(content), quality};
     ContextSlot &slot = SlotFor(key);
     Pool &pool = Pool::Get();
     const unsigned threads = pool.Threads() + 1;
@@ -538,6 +547,95 @@ bool Encode(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Foot
     counters.texels += static_cast<uint64_t>(w) * static_cast<uint64_t>(h);
     counters.ns += NowNs() - startNs;
     return ok;
+}
+
+// The largest difference between the alpha of the blocks at 'blocks' (Content::ColorAlpha, compressed at 'quality' with
+// the context of that key) decoded and the source's; 256 when they cannot be decoded
+int MaxAlphaError(const uint8_t *blocks, int w, int h, Footprint f, int quality, const uint8_t *pixels, size_t pitch) {
+    const size_t rowBytes = static_cast<size_t>(w) * 4;
+    if (pitch == 0) {
+        pitch = rowBytes;
+    }
+    std::vector<uint8_t> decoded;
+    try {
+        decoded.resize(rowBytes * static_cast<size_t>(h));
+    } catch (const std::bad_alloc &) {
+        return 256;
+    }
+    void *slice = decoded.data();
+    astcenc_image image;
+    image.dim_x = static_cast<unsigned>(w);
+    image.dim_y = static_cast<unsigned>(h);
+    image.dim_z = 1;
+    image.data_type = ASTCENC_TYPE_U8;
+    image.data = &slice;
+    // (the alpha is the 4th byte in RGBA and BGRA alike: no swizzle needed to compare it)
+    const astcenc_swizzle swizzle{ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_A};
+
+    const ContextKey key{f.x, f.y, static_cast<int>(Content::ColorAlpha), quality};
+    ContextSlot &slot = SlotFor(key);
+    bool ok;
+    {
+        // the context that compressed them (a self-decompress context decodes only its own blocks), one thread
+        std::lock_guard<std::mutex> use(slot.use);
+        if (!EnsureContext(slot, Pool::Get().Threads() + 1)) {
+            return 256;
+        }
+        ok = astcenc_decompress_image(slot.context, blocks, LevelSize(w, h, f), &image, &swizzle, 0) ==
+             ASTCENC_SUCCESS;
+        astcenc_decompress_reset(slot.context);
+    }
+    if (!ok) {
+        return 256;
+    }
+    int worst = 0;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *src = pixels + pitch * static_cast<size_t>(y) + 3;
+        const uint8_t *dec = decoded.data() + rowBytes * static_cast<size_t>(y) + 3;
+        for (int x = 0; x < w; x++, src += 4, dec += 4) {
+            const int error = std::abs(static_cast<int>(*src) - static_cast<int>(*dec));
+            if (error > worst) {
+                worst = error;
+            }
+        }
+    }
+    return worst;
+}
+
+// the preset of the second attempt of EncodeCheckedAlpha: "medium"
+const int CHECKED_ALPHA_RETRY_QUALITY = 2;
+
+}  // namespace
+
+bool Encode(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Footprint f, Content content, bool opaque,
+            uint8_t *out) {
+    return EncodeAtQuality(pixels, w, h, pitch, order, f, content, opaque, GetSettings().quality, out);
+}
+
+bool EncodeCheckedAlpha(const uint8_t *pixels, int w, int h, size_t pitch, Order order, Footprint f, int maxAlphaError,
+                        uint8_t *out, int *alphaError, bool *retried) {
+    if (retried != nullptr) {
+        *retried = false;
+    }
+    int error = 256;
+    const int quality = GetSettings().quality;
+    if (EncodeAtQuality(pixels, w, h, pitch, order, f, Content::ColorAlpha, false, quality, out)) {
+        error = MaxAlphaError(out, w, h, f, quality, pixels, pitch);
+    }
+    if (error > maxAlphaError && quality < CHECKED_ALPHA_RETRY_QUALITY) {
+        if (retried != nullptr) {
+            *retried = true;
+        }
+        error = 256;
+        if (EncodeAtQuality(pixels, w, h, pitch, order, f, Content::ColorAlpha, false, CHECKED_ALPHA_RETRY_QUALITY,
+                            out)) {
+            error = MaxAlphaError(out, w, h, f, CHECKED_ALPHA_RETRY_QUALITY, pixels, pitch);
+        }
+    }
+    if (alphaError != nullptr) {
+        *alphaError = error;
+    }
+    return error <= maxAlphaError;
 }
 
 namespace {

@@ -10,6 +10,7 @@ import androidx.navigation.NavHostController
 import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.engine.engineinfo.utils.ModsModel
 import com.mobilerpgpack.phone.engine.engineinfo.utils.ui.DrawModsSupport
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawCommandLinePreferences
@@ -212,6 +213,15 @@ class Doom64ComposeSettings () :
                 }
             }
             DrawHorizontalDivider()
+
+            // the OpenGL ES 3.2 path's ASTC textures (each item ends with a divider)
+            SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
+                enableDoom64ASTCTextureCache, enableDoom64ASTCTextureCachePrefsKey.name)
+
+            DrawHorizontalDivider()
+
+            AstcTextureSettingsItems(doom64AstcTextureSettings)
+
             EditTextPreferenceItem(stringResource(R.string.anisotropy_level), doom64AnisotropyTexturesValue) {
                 setIntValue(doom64AnisotropyTexturesValuePrefsKey, it.coerceIn(1, 16))
             }

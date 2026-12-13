@@ -23,19 +23,29 @@ open class Doom64EngineInfo(
     final override val enableNGGL4ESSimpleShaderConv = false
     final override val loadGL4ES = true
     final override val supportRenderChanges = true
+    // the ASTC textures of the OpenGL ES 3.2 path (gl_astc.cpp), in the app's cache folder
+    protected open val astcTextureCacheFolderName = "doom64_astc_texture_cache"
 
     private external fun MouseCursorCanBeDrawn() : Boolean
     private external fun setPathsToResources (pathToWadsFolder : String, pathToUserFolder : String)
     private external fun updateMaxAnisotropyValue (targetAnisotropyValue : Int)
     private external fun updateOnScreenControlsState (onScreenControlsActive : Boolean)
+    // the ASTC texture cache on or off, and its folder (gl_astc.cpp); taken at the first texture
+    private external fun setTextureCacheData (enableTextureCache : Boolean, pathToTextureCacheDir : String)
 
     final override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
+        // The ASTC block size and quality (process environment, read by AstcTextures at its first texture): first,
+        // before any call into the engine, so setenv never races its getenv
+        preferencesStorage.doom64AstcTextureSettings.applyToEnvironment()
         Native.register(Doom64EngineInfo::class.java, mainLibraryName)
         setPathsToResources(pathToResource, getPathToDoom64UserFolder())
         preferencesStorage.apply {
             updateMaxAnisotropyValue(doom64AnisotropyTexturesValue.value!!)
             updateOnScreenControlsState(!hideScreenControls.value!!)
+            val astcTextureCacheDir = File(activity.cacheDir, astcTextureCacheFolderName)
+            astcTextureCacheDir.mkdirs()
+            setTextureCacheData(enableDoom64ASTCTextureCache.value!!, astcTextureCacheDir.absolutePath)
         }
     }
 
