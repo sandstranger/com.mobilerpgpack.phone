@@ -1,6 +1,7 @@
 package com.mobilerpgpack.phone.engine.engineinfo.doombfa
 
 import android.content.Context
+import android.system.Os
 import androidx.activity.ComponentActivity
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.sdl.SDL3EngineInfo
@@ -76,6 +77,12 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
         // The ASTC block size and quality (process environment, read by AstcTextures at its first texture): first,
         // before any call into the engine (setPathsToResources lets its thread run), so setenv never races its getenv
         preferencesStorage.astcTextureSettings.applyToEnvironment()
+        // DoomBFA's own OpenAL Soft config (alsoft.ini, from the assets into the home folder). OpenAL Soft reads an
+        // alsoft.ini only on Windows, next to the exe; anywhere else it takes the file ALSOFT_CONF names. It reads its
+        // config once, at the first OpenAL call: the engine thread makes that after setPathsToResources, so first.
+        File(homeDirectoryFolder, OPENAL_CONFIG_FILE_NAME).takeIf { it.isFile }?.let {
+            runCatching { Os.setenv(OPENAL_CONFIG_ENVIRONMENT_VARIABLE, it.absolutePath, true) }
+        }
         // FileSystem::Init() consumes baseGameDir, so set it before SDL_main starts.
         setBaseGameDir(baseGameDirName)
         // This call releases the native startup barrier after all paths are installed.
@@ -142,6 +149,8 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
         private const val BASE_GAME = "base"
         const val DEFAULT_SHADOW_IMAGE_MAP_SIZE = "256"
         const val HOME_DIRECTORY_NAME = "doombfa"
+        private const val OPENAL_CONFIG_FILE_NAME = "alsoft.ini"
+        private const val OPENAL_CONFIG_ENVIRONMENT_VARIABLE = "ALSOFT_CONF"
         val shadowMapImageSizes = listOf(DEFAULT_SHADOW_IMAGE_MAP_SIZE, "512", "1024")
 
         private fun buildCommand(commandKey : String, commandValue : String) =
