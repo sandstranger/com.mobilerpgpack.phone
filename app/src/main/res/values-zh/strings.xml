@@ -55,7 +55,7 @@
     <string name="path_to_mods_folder">模组文件夹路径。这将覆盖当前的模组历史记录</string>
     <string name="enable_mods_autoupdate">如果选择了模组文件夹，则在应用启动时启用模组自动更新</string>
     <string name="uzdoom_enable_light_shaders">启用在光照着色器</string>
-    <string name="uzdoom_force_etc2_textures">将纹理压缩为 ETC2（内存占用为四分之一；在不支持 DXT 的 GPU 上，DXT 纹理（如 Selaco 的）仍会转换为 ETC2）</string>
+    <string name="uzdoom_force_astc_textures">将所有纹理压缩为 ASTC（4x4 块时内存占用为四分之一，块越大占用越少；DXT 纹理（如 Selaco 的）始终转换为 ASTC）</string>
     <string name="uzdoom_rendering_api">渲染API</string>
     <string name="uzdoom_rendering_gles_version">OpenGL ES版本</string>
     <string name="uzdoom_autoload_widescreen">自动加载宽屏支持</string>
@@ -348,8 +348,8 @@
     <string name="import_mods">导入模组</string>
     <string name="export_mods">导出模组</string>
     <string name="enable_textures_shrinking_support">启用纹理缩减（降低 RAM 使用量，但纹理可能出现异常）</string>
-    <string name="enable_etc_textures_cache">启用 ETC2 纹理缓存（加快 ETC2 纹理加载速度，但在廉价的 UFS/eMMC 闪存存储上，此选项可能导致速度变慢）</string>
-    <string name="clean_etc_textures_cache">清除 ETC2 纹理缓存</string>
+    <string name="enable_astc_textures_cache">启用 ASTC 纹理缓存（纹理只压缩一次，之后从缓存加载；在廉价的 UFS/eMMC 闪存存储上，此选项可能导致速度变慢）</string>
+    <string name="clean_astc_textures_cache">清除 ASTC 纹理缓存</string>
     <string name="download_widelands_resources">下载 Widelands 资源</string>
     <string name="enable_spirv_cross">启用 SPIRV CROSS，在 OpenGL 渲染器中将着色器从 GL 3.3 转换为 GLES 3.1</string>
     <string name="enable_gl_synchronization">启用 GL 同步（可消除随机渲染伪影，但可能会导致帧率下降</string>
@@ -362,7 +362,9 @@
     <string name="buffer_staffing_fix_wait">缓冲填充修复延迟</string>
     <string name="blocking_wait">阻塞等待</string>
     <string name="fence_timeout">栅栏超时（毫秒</string>
-    <string name="enable_etc2_texture_support">在启用 GLES 3.0 时开启 ETC2 纹理原生支持</string>
+    <string name="enable_astc_texture_support">将纹理压缩为 ASTC（需要 OpenGL ES 3.2 或 GL_KHR_texture_compression_astc_ldr）</string>
+    <string name="astc_block_size">世界纹理的 ASTC 块大小（4x4：最佳质量，每像素 8 位；块越大：内存越少，质量越低；界面和法线贴图始终为 4x4）</string>
+    <string name="astc_quality">ASTC 压缩质量（fastest：首次加载最快；thorough：质量最佳，但首次加载慢得多；结果会被缓存）</string>
     <string name="uzdoom_engine_version">UZDoom引擎版本（更改后重启应用）</string>
     <string name="doom64_coop_mode">网络合作模式</string>
     <string name="doom64_coop_disabled">禁用</string>

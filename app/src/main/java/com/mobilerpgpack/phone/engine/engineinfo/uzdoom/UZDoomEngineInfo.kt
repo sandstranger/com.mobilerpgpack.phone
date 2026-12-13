@@ -27,9 +27,9 @@ class UZDoomEngineInfo: SDL3EngineInfo(activeEngineType = EngineTypes.UZDoom) {
     private val uzDoomCacheFolder : File by lazy {
         File(activity.cacheDir, "dev_uzdoom_cache")
     }
-    // the ETC2 transcodes of the BC/uncompressed textures (etc2cache.cpp), in the app's cache folder
-    private val etc2TextureCacheFolder : File by lazy {
-        File(activity.cacheDir, ETC2_TEXTURE_CACHE_FOLDER_NAME)
+    // the ASTC chains of the BC/uncompressed textures (astccache.cpp), in the app's cache folder
+    private val astcTextureCacheFolder : File by lazy {
+        File(activity.cacheDir, ASTC_TEXTURE_CACHE_FOLDER_NAME)
     }
     private val pathToUZDoomUserFolder by lazy{
         super.pathToRootUserFolder + File.separator + DEV_GZDOOM_USER_FOLDER_NAME
@@ -54,9 +54,9 @@ class UZDoomEngineInfo: SDL3EngineInfo(activeEngineType = EngineTypes.UZDoom) {
     private external fun setSpirvCrossState(enableSpirvCross : Boolean)
     private external fun setTargetFPS (targetFPS : Int)
     private external fun UZDoom_SetShaderCacheDirectory(path: String)
-    // textures forced to ETC2 or not (etc2cache.cpp); the BC images the GPU cannot take are transcoded to ETC2 anyway
-    private external fun setForceETC2Textures(enable: Boolean)
-    // the ETC2 texture cache on or off, and its folder (etc2cache.cpp); taken at the first cached texture
+    // the uncompressed textures forced to ASTC or not (astccache.cpp); the BC (DXT) images are always transcoded to ASTC
+    private external fun setForceASTCTextures(enable: Boolean)
+    // the ASTC texture cache on or off, and its folder (astccache.cpp); taken at the first cached texture
     private external fun setTextureCacheData(enableTextureCache: Boolean, pathToTextureCacheDir: String)
 
     override fun initialize(activity: ComponentActivity) {
@@ -64,23 +64,25 @@ class UZDoomEngineInfo: SDL3EngineInfo(activeEngineType = EngineTypes.UZDoom) {
         File(pathToUZDoomUserFolder, "config").mkdirs()
         File(pathToUZDoomUserFolder, "share").mkdirs()
         File(uzDoomCacheFolder, "uzdoom_cache").mkdirs()
-        moveOldETC2TextureCache()
-        etc2TextureCacheFolder.mkdirs()
+        removeOldETC2TextureCaches()
+        astcTextureCacheFolder.mkdirs()
     }
 
-    // The cache was in the engine's own cache folder before the launcher gave one: moved (a rename, the same
-    // file system) so that what was transcoded is kept, not left behind (up to gl_texture_etc2_cache_mb)
-    private fun moveOldETC2TextureCache() {
-        val oldFolder = File(uzDoomCacheFolder, OLD_ETC2_TEXTURE_CACHE_SUBPATH)
-        if (oldFolder.isDirectory && !etc2TextureCacheFolder.exists()) {
-            if (!oldFolder.renameTo(etc2TextureCacheFolder)) {
-                oldFolder.deleteRecursively()
-            }
+    // The ETC2 transcodes of the builds before ASTC (the launcher's folder, and the engine's own one before that):
+    // nothing reads them any more: up to gl_texture_etc2_cache_mb (4 GB) of files, deleted in the background
+    private fun removeOldETC2TextureCaches() {
+        val oldFolders = listOf(File(activity.cacheDir, OLD_ETC2_TEXTURE_CACHE_FOLDER_NAME),
+            File(uzDoomCacheFolder, OLD_ENGINE_ETC2_TEXTURE_CACHE_SUBPATH)).filter { it.exists() }
+        if (oldFolders.isNotEmpty()) {
+            Thread { oldFolders.forEach { it.deleteRecursively() } }.start()
         }
     }
 
     override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
+        // The ASTC block size and quality (process environment, read by AstcTextures at its first texture): first,
+        // before any call into the engine, so setenv never races its getenv
+        preferencesStorage.astcTextureSettings.applyToEnvironment()
         val storedGLESVersion = preferencesStorage.uzDoomGLESVersion.value
         val glesVersionEnum = UZDoomGLESVersion.fromStoredName(storedGLESVersion)
         if (storedGLESVersion != glesVersionEnum.name) {
@@ -102,8 +104,8 @@ class UZDoomEngineInfo: SDL3EngineInfo(activeEngineType = EngineTypes.UZDoom) {
         UZDoom_SetShaderCacheDirectory(File(activity.codeCacheDir, "uzdoom_program_cache").absolutePath)
         preferencesStorage.apply {
             setTargetFPS(framePacingTargetFPS.value!!)
-            setForceETC2Textures(forceETC2Textures.value!!)
-            setTextureCacheData(enableETC2TextureCache.value!!, etc2TextureCacheFolder.absolutePath)
+            setForceASTCTextures(forceASTCTextures.value!!)
+            setTextureCacheData(enableASTCTextureCache.value!!, astcTextureCacheFolder.absolutePath)
         }
     }
 
@@ -163,9 +165,11 @@ class UZDoomEngineInfo: SDL3EngineInfo(activeEngineType = EngineTypes.UZDoom) {
         private const val SAVE_DIR_COMMAND = "-savedir"
         private const val DEH_COMMAND = "-deh"
         private const val BEH_COMMAND = "-bex"
-        private const val ETC2_TEXTURE_CACHE_FOLDER_NAME = "uzdoom_etc2_texture_cache"
-        // M_GetCachePath(true) + "/etc2cache" with the cache folder given by setPathsToFolders
-        private const val OLD_ETC2_TEXTURE_CACHE_SUBPATH = "uzdoom_cache/doom/etc2cache"
+        private const val ASTC_TEXTURE_CACHE_FOLDER_NAME = "uzdoom_astc_texture_cache"
+        // the ETC2 caches of the builds before ASTC: the launcher's folder, and the engine's own (M_GetCachePath(true)
+        // + "/etc2cache" with the cache folder given by setPathsToFolders) before that
+        private const val OLD_ETC2_TEXTURE_CACHE_FOLDER_NAME = "uzdoom_etc2_texture_cache"
+        private const val OLD_ENGINE_ETC2_TEXTURE_CACHE_SUBPATH = "uzdoom_cache/doom/etc2cache"
 
         const val DEV_GZDOOM_USER_FOLDER_NAME = "uzdoom_dev"
         const val LEGACY_GZDOOM_USER_FOLDER_NAME = "uzdoom"

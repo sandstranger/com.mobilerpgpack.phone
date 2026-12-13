@@ -19,7 +19,9 @@ class ArxLibertatisEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     private val pathToUserFolder by lazy {
         super.pathToRootUserFolder + File.separator + "ArxLibertatis"
     }
-    private val textureCacheDir by lazy { File(context.cacheDir,"axrx_libertatis_texture_cache") }
+    private val textureCacheDir by lazy { File(context.cacheDir,"arx_libertatis_astc_texture_cache") }
+    // the ETC2 chains of the builds before ASTC: nothing reads them any more
+    private val oldEtc2TextureCacheDir by lazy { File(context.cacheDir,"axrx_libertatis_texture_cache") }
     private val glesShaderCacheDir by lazy { File(context.cacheDir,"arx_libertatis_gles_shader_cache") }
 
     override val pathToResource: String get() = arxPreferenceStorage.pathToArxFatalisFolder.value!!
@@ -32,20 +34,26 @@ class ArxLibertatisEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
 
     private external fun updateScreenControlsHidingState (controlsHided : Boolean)
     private external fun setPathToResources (pathToResources : String)
-    private external fun setTextureData(enableETC2TextureSupport: Boolean, pathToTextureCacheDir : String)
+    private external fun setTextureData(enableASTCTextureSupport: Boolean, pathToTextureCacheDir : String)
 
     override fun initialize(activity: ComponentActivity) {
         super.initialize(activity)
         textureCacheDir.mkdirs()
         glesShaderCacheDir.mkdirs()
+        if (oldEtc2TextureCacheDir.exists()) {
+            Thread { oldEtc2TextureCacheDir.deleteRecursively() }.start()
+        }
     }
 
     override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
+        // The ASTC block size and quality (process environment, read by AstcTextures at its first texture): first,
+        // before any call into the engine, so setenv never races its getenv
+        arxPreferenceStorage.astcTextureSettings.applyToEnvironment()
         Native.register(ArxLibertatisEngineInfo::class.java, mainLibraryName)
         arxPreferenceStorage.apply {
             updateScreenControlsHidingState(hideScreenControls.value!!)
-            setTextureData(enableEtc2TextureSupport.value!!,textureCacheDir.absolutePath)
+            setTextureData(enableAstcTextureSupport.value!!,textureCacheDir.absolutePath)
         }
         setPathToResources(pathToResource)
         setGLESShaderCacheDir()

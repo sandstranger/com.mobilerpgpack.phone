@@ -14,6 +14,7 @@ import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.engine.engineinfo.utils.ui.DrawModsSupport
 import com.mobilerpgpack.phone.engine.engineinfo.utils.ui.SettingScreen
 import com.mobilerpgpack.phone.ui.items.SwitchItem
@@ -90,15 +91,16 @@ class UZDoomComposeSettings : IEngineUIController, KoinComponent {
             preferencesStorage.enableLightShadersPrefsKey.name)
         DrawHorizontalDivider()
         SwitchPreferenceItem(
-            stringResource(R.string.uzdoom_force_etc2_textures),
-            preferencesStorage.forceETC2Textures,
-            preferencesStorage.forceETC2TexturesPrefsKey.name)
+            stringResource(R.string.uzdoom_force_astc_textures),
+            preferencesStorage.forceASTCTextures,
+            preferencesStorage.forceASTCTexturesPrefsKey.name)
         DrawHorizontalDivider()
         SwitchPreferenceItem(
-            stringResource(R.string.enable_etc_textures_cache),
-            preferencesStorage.enableETC2TextureCache,
-            preferencesStorage.enableETC2TextureCachePrefsKey.name)
+            stringResource(R.string.enable_astc_textures_cache),
+            preferencesStorage.enableASTCTextureCache,
+            preferencesStorage.enableASTCTextureCachePrefsKey.name)
         DrawHorizontalDivider()
+        AstcTextureSettingsItems(preferencesStorage.astcTextureSettings)
 
         SwitchItem(
             stringResource(R.string.uzdoom_autoload_lights),

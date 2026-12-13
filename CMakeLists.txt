@@ -384,10 +384,11 @@ set(ZWIDGET_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
 set(APP_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/jni" CACHE STRING "" FORCE)
 include_directories("${APP_ROOT_DIR}/AndroidGraphicsLayer/include")
 
-set(ETC_PAK_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/jni/etcpaksources/etcpak")
 set(SQUISH_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/jni/libsquish/lib/include")
 
-add_subdirectory("${APP_ROOT_DIR}/etcpaksources")
+# ASTC LDR texture compression for the engines (Arx Libertatis, UZDoom, RBDOOM-3-BFG, openPR06): the astctex target
+# (ARM's astc-encoder, submodule astcencsources/astc-encoder); before the engines, which link it
+add_subdirectory("${APP_ROOT_DIR}/astcencsources")
 add_subdirectory("${APP_ROOT_DIR}/AndroidGraphicsLayer")
 add_subdirectory("${APP_ROOT_DIR}/WolfensteinRPG-RE")
 add_subdirectory("${APP_ROOT_DIR}/DoomRPG-RE")

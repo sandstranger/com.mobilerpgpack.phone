@@ -39,6 +39,9 @@ class PreyEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
 
     override fun onNativeLibrariesLoadedBeforeStart() {
         super.onNativeLibrariesLoadedBeforeStart()
+        // The ASTC block size and quality (process environment, read by AstcTextures at its first texture): first,
+        // before any call into the engine, so setenv never races its getenv
+        preyPreferencesStorage.astcTextureSettings.applyToEnvironment()
         Native.register(PreyEngineInfo::class.java, mainLibraryName)
         setPathToResources(pathToResource)
         setPathToUserFolder("$pathToRootUserFolder${File.separator}$USER_FOLDER_NAME")

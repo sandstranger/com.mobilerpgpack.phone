@@ -2,6 +2,7 @@ package com.mobilerpgpack.phone.engine.engineinfo.doombfa
 
 import com.mobilerpgpack.phone.engine.engineinfo.doombfa.DoomBFAEngineInfo.Companion.DEFAULT_SHADOW_IMAGE_MAP_SIZE
 import com.mobilerpgpack.phone.engine.engineinfo.fteqw.FTEQWGames
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettings
 import com.mobilerpgpack.phone.utils.PreferencesStorage
 import com.mobilerpgpack.phone.utils.sharesprefs.booleanPreferencesKey
 import com.mobilerpgpack.phone.utils.sharesprefs.enumPreferencesKey
@@ -40,13 +41,15 @@ class DoomBFAPreferencesStorage : PreferencesStorage() {
     val useShadowPreciseInsideTestPrefsKey = booleanPreferencesKey("use_shadows_precise_inside_tests")
     val lodDistancePrefsKey = intPreferencesKey("lod_distance")
     val enableTexturesShrinkingPrefsKey = booleanPreferencesKey("enable_textures_shrinking")
-    val enableETC2TextureCachePrefsKey = booleanPreferencesKey("enable_etc2_doom3_texture_cache")
+    val enableASTCTextureCachePrefsKey = booleanPreferencesKey("enable_astc_doom3_texture_cache")
     val enableGLSynchronizationPrefsKey = booleanPreferencesKey("enable_gl_syncronizations")
     val anisotropyLevelPrefsKey = intPreferencesKey("anisotropy_level")
 
     val anisotropyLevel = getIntValue(anisotropyLevelPrefsKey, 2)
     val enableGLSynchronization = getBooleanValue(enableGLSynchronizationPrefsKey,false)
-    val enableETC2TextureCache = getBooleanValue(enableETC2TextureCachePrefsKey, true)
+    // the ASTC levels kept on disk (TextureCache.cpp), the block size and quality of the ASTC (Image_GL.cpp)
+    val enableASTCTextureCache = getBooleanValue(enableASTCTextureCachePrefsKey, true)
+    val astcTextureSettings = AstcTextureSettings(this, "doom3")
     val enableTexturesShrinking = getBooleanValue(enableTexturesShrinkingPrefsKey)
     val disableStaticShadows = getBooleanValue(disableStaticShadowsPrefsKey)
     val disableDynamicShadows = getBooleanValue(disableDynamicShadowsPrefsKey)

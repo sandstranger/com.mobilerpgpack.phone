@@ -35,7 +35,9 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
             }
         }
     }
-    private val textureCacheDir by lazy { File(context.cacheDir,"doom3_texture_cache") }
+    private val textureCacheDir by lazy { File(context.cacheDir,"doom3_astc_texture_cache") }
+    // the ETC2 levels of the builds before ASTC: nothing reads them any more
+    private val oldEtc2TextureCacheDir by lazy { File(context.cacheDir,"doom3_texture_cache") }
     private var startupConfigurationInitialized = false
     @Volatile
     var isTexturesResourcesDeleting = false
@@ -60,6 +62,9 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     override fun initialize(activity: ComponentActivity) {
         super.initialize(activity)
         textureCacheDir.mkdirs()
+        if (oldEtc2TextureCacheDir.exists()) {
+            Thread { oldEtc2TextureCacheDir.deleteRecursively() }.start()
+        }
     }
 
     override fun onNativeLibrariesLoadedBeforeStart() {
@@ -68,6 +73,9 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
         }
         super.onNativeLibrariesLoadedBeforeStart()
         Native.register(DoomBFAEngineInfo::class.java, mainLibraryName)
+        // The ASTC block size and quality (process environment, read by AstcTextures at its first texture): first,
+        // before any call into the engine (setPathsToResources lets its thread run), so setenv never races its getenv
+        preferencesStorage.astcTextureSettings.applyToEnvironment()
         // FileSystem::Init() consumes baseGameDir, so set it before SDL_main starts.
         setBaseGameDir(baseGameDirName)
         // This call releases the native startup barrier after all paths are installed.
@@ -75,7 +83,7 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
         preferencesStorage.apply {
             setHardwareDXTSupport(enableDXTHardwareSupport.value!!)
             enableTexturesShrinking(enableTexturesShrinking.value!!)
-            setTextureCacheData(enableETC2TextureCache.value!!,
+            setTextureCacheData(enableASTCTextureCache.value!!,
                 textureCacheDir.absolutePath)
             updateGLSynchronizationState(enableGLSynchronization.value!!)
         }

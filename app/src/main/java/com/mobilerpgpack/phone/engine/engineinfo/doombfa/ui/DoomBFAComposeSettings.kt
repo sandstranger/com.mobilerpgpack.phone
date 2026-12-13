@@ -9,6 +9,7 @@ import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
 import com.mobilerpgpack.phone.engine.engineinfo.doombfa.DoomBFAEngineInfo
 import com.mobilerpgpack.phone.engine.engineinfo.doombfa.DoomBFAPreferencesStorage
 import com.mobilerpgpack.phone.engine.engineinfo.doombfa.GLESVersions
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.engine.engineinfo.utils.ui.SettingScreen
 import com.mobilerpgpack.phone.ui.items.DrawTitleText
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawCommandLinePreferences
@@ -78,9 +79,10 @@ class DoomBFAComposeSettings : IEngineUIController {
                 stringResource(R.string.enable_textures_shrinking_support),
                 enableTexturesShrinking, enableTexturesShrinkingPrefsKey.name)
             DrawHorizontalDivider()
-            SwitchPreferenceItem(stringResource(R.string.enable_etc_textures_cache),
-                enableETC2TextureCache, enableETC2TextureCachePrefsKey.name)
+            SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
+                enableASTCTextureCache, enableASTCTextureCachePrefsKey.name)
             DrawHorizontalDivider()
+            AstcTextureSettingsItems(astcTextureSettings)
             SwitchPreferenceItem(
                 stringResource(R.string.disable_postprocess_effects),
                 disablePostProcessEffects, disablePostProcessEffectsPrefsKey.name

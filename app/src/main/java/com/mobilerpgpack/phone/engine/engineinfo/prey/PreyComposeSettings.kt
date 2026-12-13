@@ -6,6 +6,7 @@ import androidx.navigation.NavHostController
 import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.EngineTypes
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawCommandLinePreferences
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawHorizontalDivider
 import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPath
@@ -26,6 +27,10 @@ class PreyComposeSettings : IEngineUIController {
                 pathToPreyFolder,
                 key = pathToPreyFolderPrefsKey,
                 requestMode = RequestPathMode.Directory)
+
+            DrawHorizontalDivider()
+
+            AstcTextureSettingsItems(astcTextureSettings)
         }
     }
 }

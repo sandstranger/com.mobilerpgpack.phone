@@ -12,6 +12,7 @@ import com.mobilerpgpack.phone.R
 import com.mobilerpgpack.phone.engine.engineinfo.IEngineUIController
 import com.mobilerpgpack.phone.engine.engineinfo.arxlibertatis.ArxLibertatisLocalizationType
 import com.mobilerpgpack.phone.engine.engineinfo.arxlibertatis.ArxLibertatisPreferenceStorage
+import com.mobilerpgpack.phone.engine.engineinfo.utils.AstcTextureSettingsItems
 import com.mobilerpgpack.phone.ui.items.EditTextItem
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawCommandLinePreferences
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawHorizontalDivider
@@ -83,9 +84,13 @@ class ArxLibertatisComposeSettings : IEngineUIController {
 
             DrawHorizontalDivider()
 
-            SwitchPreferenceItem(stringResource(R.string.enable_etc2_texture_support),
-                preferencesStorage.enableEtc2TextureSupport,
-                preferencesStorage.enableEtc2TextureSupportPrefsKey.name)
+            SwitchPreferenceItem(stringResource(R.string.enable_astc_texture_support),
+                preferencesStorage.enableAstcTextureSupport,
+                preferencesStorage.enableAstcTextureSupportPrefsKey.name)
+
+            DrawHorizontalDivider()
+
+            AstcTextureSettingsItems(preferencesStorage.astcTextureSettings)
         }
     }
 }
