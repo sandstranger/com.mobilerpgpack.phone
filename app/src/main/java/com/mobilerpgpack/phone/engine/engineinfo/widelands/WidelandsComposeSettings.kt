@@ -41,7 +41,7 @@ class WidelandsComposeSettings : IEngineUIController {
                 setFloatValue(widelandsScreenScalePrefeKey, it.coerceAtLeast(1.0f))
             }
             DrawHorizontalDivider()
-            // the OpenGL ES 3.2 path's ASTC textures (each item ends with a divider)
+            // the OpenGL ES 3.2 path's ASTC textures
             AstcTextureSettingsItems(widelandsAstcTextureSettings)
         }
         LoadingModelDialogWithCancel(

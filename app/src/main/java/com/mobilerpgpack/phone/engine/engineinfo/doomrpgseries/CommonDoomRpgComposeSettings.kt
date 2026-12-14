@@ -38,7 +38,7 @@ open class CommonDoomRpgComposeSettings :
         DrawTranslationModelSettings()
     }
 
-    // The ASTC textures of the OpenGL ES 3.2 path (Wolfenstein RPG, Doom II RPG: GLAstc.cpp), each item with a divider after it
+    // The ASTC textures of the OpenGL ES 3.2 path (Wolfenstein RPG, Doom II RPG: GLAstc.cpp)
     @Composable
     protected fun DrawAstcTextureSettings() {
         val preferencesStorage : PreferencesStorage = koinInject()

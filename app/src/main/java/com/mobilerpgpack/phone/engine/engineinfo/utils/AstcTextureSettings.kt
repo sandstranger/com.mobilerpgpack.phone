@@ -63,7 +63,7 @@ class AstcTextureSettings(private val storage: PreferencesStorage, prefix: Strin
     }
 }
 
-/** The two settings of [AstcTextureSettings], each with a divider after it. */
+/** The two settings of [AstcTextureSettings], a divider between them and none after (what follows brings its own). */
 @Composable
 fun AstcTextureSettingsItems(settings: AstcTextureSettings) {
     ListPreferenceItem(
@@ -81,5 +81,4 @@ fun AstcTextureSettingsItems(settings: AstcTextureSettings) {
     ) {
         settings.setQuality(it)
     }
-    DrawHorizontalDivider()
 }

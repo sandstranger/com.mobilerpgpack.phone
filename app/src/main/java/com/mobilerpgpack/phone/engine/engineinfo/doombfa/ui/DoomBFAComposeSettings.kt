@@ -80,6 +80,7 @@ class DoomBFAComposeSettings : IEngineUIController {
                 enableTexturesShrinking, enableTexturesShrinkingPrefsKey.name)
             DrawHorizontalDivider()
             AstcTextureSettingsItems(astcTextureSettings)
+            DrawHorizontalDivider()
             SwitchPreferenceItem(
                 stringResource(R.string.disable_postprocess_effects),
                 disablePostProcessEffects, disablePostProcessEffectsPrefsKey.name

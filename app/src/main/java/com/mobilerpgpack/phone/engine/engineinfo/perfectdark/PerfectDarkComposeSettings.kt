@@ -86,7 +86,7 @@ class PerfectDarkComposeSettings : IEngineUIController {
 
         DrawHorizontalDivider()
 
-        // the ASTC textures (each item ends with a divider)
+        // the ASTC textures
         AstcTextureSettingsItems(preferencesStorage.perfectDarkAstcTextureSettings)
     }
 }

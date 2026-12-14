@@ -275,7 +275,7 @@ class FTEQWComposeSettings : IEngineUIController {
 
         DrawHorizontalDivider()
 
-        // the OpenGL ES 3.2 renderer's ASTC textures (each item ends with a divider)
+        // the OpenGL ES 3.2 renderer's ASTC textures
         AstcTextureSettingsItems(prefsStorage.fteqwAstcTextureSettings)
     }
 }

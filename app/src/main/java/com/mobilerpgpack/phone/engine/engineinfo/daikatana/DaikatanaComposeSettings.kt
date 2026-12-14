@@ -30,7 +30,7 @@ class DaikatanaComposeSettings : IEngineUIController {
 
             DrawHorizontalDivider()
 
-            // the OpenGL ES 3.2 path's ASTC textures (each item ends with a divider)
+            // the OpenGL ES 3.2 path's ASTC textures
             AstcTextureSettingsItems(daikatanaAstcTextureSettings)
         }
     }
