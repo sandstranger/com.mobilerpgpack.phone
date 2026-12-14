@@ -43,6 +43,7 @@ open class CommonDoomRpgComposeSettings :
     protected fun DrawAstcTextureSettings() {
         val preferencesStorage : PreferencesStorage = koinInject()
         AstcTextureSettingsItems(preferencesStorage.doomRpgAstcTextureSettings)
+        DrawHorizontalDivider()
     }
 
     @Composable
