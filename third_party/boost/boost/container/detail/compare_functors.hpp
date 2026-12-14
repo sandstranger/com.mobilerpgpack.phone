@@ -65,9 +65,6 @@ template<class Node, class Pred, class Ret = bool>
 struct value_to_node_compare
    :  Pred
 {
-   typedef Pred predicate_type;
-   typedef Node node_type;
-
    inline value_to_node_compare()
       : Pred()
    {}
@@ -87,9 +84,6 @@ struct value_to_node_compare
 
    inline Ret operator()(const Node &a)
    {  return static_cast<Pred&>(*this)(a.get_data());  }
-
-   inline predicate_type &       predicate()        { return static_cast<predicate_type&>(*this); }
-   inline const predicate_type & predicate()  const { return static_cast<predicate_type&>(*this); }
 };
 
 template<class KeyPred, class KeyOfValue, class Node, class Ret = bool>
@@ -98,9 +92,6 @@ struct key_node_pred
 {
    inline explicit key_node_pred(const KeyPred &comp)
       :  base_t(comp)
-   {}
-
-   inline explicit key_node_pred()
    {}
 
    typedef boost::intrusive::detail::ebo_functor_holder<KeyPred> base_t;
@@ -120,10 +111,10 @@ struct key_node_pred
    {  return t;  }
 
    inline const key_predicate &key_pred() const
-   {  return static_cast<const key_predicate &>(*this);  }
+   {  return this->base_t::get();  }
 
    inline key_predicate &key_pred()
-   {  return static_cast<key_predicate &>(*this);  }
+   {  return this->base_t::get();  }
 
    inline Ret operator()(const key_type &key) const
    {  return this->key_pred()(key);  }

@@ -17,20 +17,40 @@
 // -----------------------------------------------------------
 
 #include "boost/assert.hpp"
+#include "boost/container_hash/hash.hpp"
 #include "boost/core/bit.hpp"
 #include "boost/core/no_exceptions_support.hpp"
 #include "boost/dynamic_bitset/detail/lowest_bit.hpp"
-#include "boost/functional/hash/hash.hpp"
 #include "boost/throw_exception.hpp"
 #include <algorithm>
-#include <climits>
 #include <istream>
-#include <locale>
+#include <memory>
 #include <ostream>
 #include <stdexcept>
 #include <utility>
 
 namespace boost {
+
+// Before C++17, a static constexpr data member that is odr-used (for
+// instance, bound to a reference) must also be defined at namespace
+// scope. Since C++17, such a member is implicitly inline, and these
+// definitions would be redundant (and deprecated) redeclarations.
+#if defined( BOOST_NO_CXX17_INLINE_VARIABLES )
+
+template< typename Block, typename AllocatorOrContainer >
+constexpr int dynamic_bitset< Block, AllocatorOrContainer >::bits_per_block;
+
+template< typename Block, typename AllocatorOrContainer >
+constexpr typename dynamic_bitset< Block, AllocatorOrContainer >::size_type
+    dynamic_bitset< Block, AllocatorOrContainer >::npos;
+
+template< typename Block, typename AllocatorOrContainer >
+constexpr int dynamic_bitset< Block, AllocatorOrContainer >::ullong_width;
+
+template< typename Iterator >
+constexpr int detail::dynamic_bitset_impl::bit_iterator_base< Iterator >::bits_per_block;
+
+#endif
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20
@@ -40,25 +60,22 @@ dynamic_bitset< Block, AllocatorOrContainer >::reference::reference( block_type 
 }
 
 template< typename Block, typename AllocatorOrContainer >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >::reference::reference( const reference & other ) = default;
-
-template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >::reference::
-                                 operator bool() const
+                                 operator bool() const noexcept
 {
     return ( m_block & m_mask ) != 0;
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-dynamic_bitset< Block, AllocatorOrContainer >::reference::operator~() const
+dynamic_bitset< Block, AllocatorOrContainer >::reference::operator~() const noexcept
 {
     return ( m_block & m_mask ) == 0;
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reference &
-dynamic_bitset< Block, AllocatorOrContainer >::reference::flip()
+dynamic_bitset< Block, AllocatorOrContainer >::reference::flip() noexcept
 {
     do_flip();
     return *this;
@@ -66,7 +83,15 @@ dynamic_bitset< Block, AllocatorOrContainer >::reference::flip()
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reference &
-dynamic_bitset< Block, AllocatorOrContainer >::reference::operator=( bool x )
+dynamic_bitset< Block, AllocatorOrContainer >::reference::operator=( bool x ) noexcept
+{
+    do_assign( x );
+    return *this;
+}
+
+template< typename Block, typename AllocatorOrContainer >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20 const typename dynamic_bitset< Block, AllocatorOrContainer >::reference &
+dynamic_bitset< Block, AllocatorOrContainer >::reference::operator=( bool x ) const noexcept
 {
     do_assign( x );
     return *this;
@@ -74,7 +99,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::reference::operator=( bool x )
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reference &
-dynamic_bitset< Block, AllocatorOrContainer >::reference::operator=( const reference & rhs )
+dynamic_bitset< Block, AllocatorOrContainer >::reference::operator=( const reference & rhs ) noexcept
 {
     do_assign( rhs );
     return *this;
@@ -82,7 +107,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::reference::operator=( const refer
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reference &
-dynamic_bitset< Block, AllocatorOrContainer >::reference::operator|=( bool x )
+dynamic_bitset< Block, AllocatorOrContainer >::reference::operator|=( bool x ) noexcept
 {
     if ( x ) {
         do_set();
@@ -92,7 +117,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::reference::operator|=( bool x )
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reference &
-dynamic_bitset< Block, AllocatorOrContainer >::reference::operator&=( bool x )
+dynamic_bitset< Block, AllocatorOrContainer >::reference::operator&=( bool x ) noexcept
 {
     if ( ! x ) {
         do_reset();
@@ -102,7 +127,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::reference::operator&=( bool x )
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reference &
-dynamic_bitset< Block, AllocatorOrContainer >::reference::operator^=( bool x )
+dynamic_bitset< Block, AllocatorOrContainer >::reference::operator^=( bool x ) noexcept
 {
     if ( x ) {
         do_flip();
@@ -112,7 +137,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::reference::operator^=( bool x )
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reference &
-dynamic_bitset< Block, AllocatorOrContainer >::reference::operator-=( bool x )
+dynamic_bitset< Block, AllocatorOrContainer >::reference::operator-=( bool x ) noexcept
 {
     if ( x ) {
         do_reset();
@@ -122,34 +147,45 @@ dynamic_bitset< Block, AllocatorOrContainer >::reference::operator-=( bool x )
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-dynamic_bitset< Block, AllocatorOrContainer >::reference::do_set()
+dynamic_bitset< Block, AllocatorOrContainer >::reference::do_set() const noexcept
 {
     m_block |= m_mask;
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-dynamic_bitset< Block, AllocatorOrContainer >::reference::do_reset()
+dynamic_bitset< Block, AllocatorOrContainer >::reference::do_reset() const noexcept
 {
     m_block &= ~m_mask;
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-dynamic_bitset< Block, AllocatorOrContainer >::reference::do_flip()
+dynamic_bitset< Block, AllocatorOrContainer >::reference::do_flip() const noexcept
 {
     m_block ^= m_mask;
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-dynamic_bitset< Block, AllocatorOrContainer >::reference::do_assign( bool x )
+dynamic_bitset< Block, AllocatorOrContainer >::reference::do_assign( bool x ) const noexcept
 {
     if ( x ) {
         do_set();
     } else {
         do_reset();
     }
+}
+
+namespace detail {
+namespace dynamic_bitset_impl {
+
+template< typename Iterator >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
+bit_iterator_base< Iterator >::bit_iterator_base()
+    : m_block_iterator()
+    , m_bit_index( 0 )
+{
 }
 
 template< typename Iterator >
@@ -176,25 +212,35 @@ template< typename Iterator >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 bit_iterator_base< Iterator >::decrement()
 {
-    --m_bit_index;
-    if ( m_bit_index < 0 ) {
-        m_bit_index = bits_per_block - 1;
+    // The bit index is tested for zero before the decrement, rather than
+    // for a negative value after it, because MSVC 19.51 (VS 2026), at /O2
+    // and targeting x86, miscompiles the latter in std::find() on reverse
+    // iterators.
+    if ( m_bit_index == 0 ) {
+        m_bit_index = bits_per_block;
         --m_block_iterator;
     }
+    --m_bit_index;
 }
 
 template< typename Iterator >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-bit_iterator_base< Iterator >::add( typename std::iterator_traits< Iterator >::difference_type n )
+bit_iterator_base< Iterator >::add( difference_type n )
 {
-    typename Iterator::difference_type d = m_bit_index + n;
-    m_block_iterator += d / bits_per_block;
-    d %= bits_per_block;
-    if ( d < 0 ) {
-        d += bits_per_block;
-        --m_block_iterator;
-    }
-    m_bit_index = static_cast< int >( d );
+    // q is d / bits_per_block rounded toward minus infinity. We compute
+    // it, and the new bit index, without applying / or % to a negative
+    // operand: in some inlining contexts (e.g. a loop that moves an
+    // iterator backward by varying amounts), MSVC 19.44 (VS 2022 17.14)
+    // at /O1 and /O2 computes the remainder of a negative multiple of
+    // bits_per_block as -bits_per_block instead of zero.
+    //
+    // The offsets in bits are difference_type values. Only the offset
+    // in blocks, q, is converted to the difference type of Iterator,
+    // which can be narrower.
+    const decltype( n ) d = m_bit_index + n;
+    const decltype( n ) q = d >= 0 ? d / bits_per_block : -( ( -1 - d ) / bits_per_block ) - 1;
+    m_block_iterator += static_cast< typename std::iterator_traits< Iterator >::difference_type >( q );
+    m_bit_index = static_cast< int >( d - q * bits_per_block );
 }
 
 template< typename Iterator >
@@ -212,14 +258,7 @@ operator!=( const bit_iterator_base< Iterator > & lhs, const bit_iterator_base< 
 }
 
 template< typename Iterator >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-operator<( const bit_iterator_base< Iterator > & lhs, const bit_iterator_base< Iterator > & rhs )
-{
-    return lhs.m_block_iterator < rhs.m_block_iterator
-        || ( lhs.m_block_iterator == rhs.m_block_iterator && lhs.m_bit_index < rhs.m_bit_index );
-}
-
-template< typename Iterator >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( Iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
 operator<=( const bit_iterator_base< Iterator > & lhs, const bit_iterator_base< Iterator > & rhs )
 {
@@ -227,6 +266,7 @@ operator<=( const bit_iterator_base< Iterator > & lhs, const bit_iterator_base< 
 }
 
 template< typename Iterator >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( Iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
 operator>( const bit_iterator_base< Iterator > & lhs, const bit_iterator_base< Iterator > & rhs )
 {
@@ -234,18 +274,11 @@ operator>( const bit_iterator_base< Iterator > & lhs, const bit_iterator_base< I
 }
 
 template< typename Iterator >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( Iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
 operator>=( const bit_iterator_base< Iterator > & lhs, const bit_iterator_base< Iterator > & rhs )
 {
     return ! ( lhs < rhs );
-}
-
-template< typename Iterator >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 std::ptrdiff_t
-                                 operator-( const bit_iterator_base< Iterator > & lhs, const bit_iterator_base< Iterator > & rhs )
-{
-    return ( lhs.m_block_iterator - rhs.m_block_iterator ) * bit_iterator_base< Iterator >::bits_per_block
-         + lhs.m_bit_index - rhs.m_bit_index;
 }
 
 template< typename DynamicBitset >
@@ -303,24 +336,9 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 bit_iterator< DynamicBitset >
 }
 
 template< typename DynamicBitset >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 bit_iterator< DynamicBitset > &
-                                 bit_iterator< DynamicBitset >::operator+=( difference_type n )
-{
-    this->add( n );
-    return *this;
-}
-
-template< typename DynamicBitset >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 bit_iterator< DynamicBitset > &
-                                 bit_iterator< DynamicBitset >::operator-=( difference_type n )
-{
-    this->add( -n );
-    return *this;
-}
-
-template< typename DynamicBitset >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( typename DynamicBitset::buffer_type::iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bit_iterator< DynamicBitset >
-                                 operator+( const bit_iterator< DynamicBitset > & it, typename bit_iterator< DynamicBitset >::difference_type n )
+operator+( const bit_iterator< DynamicBitset > & it, typename bit_iterator< DynamicBitset >::difference_type n )
 {
     bit_iterator< DynamicBitset > temp = it;
     temp += n;
@@ -328,15 +346,17 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 bit_iterator< DynamicBitset >
 }
 
 template< typename DynamicBitset >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( typename DynamicBitset::buffer_type::iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bit_iterator< DynamicBitset >
-                                 operator+( typename bit_iterator< DynamicBitset >::difference_type n, const bit_iterator< DynamicBitset > & it )
+operator+( typename bit_iterator< DynamicBitset >::difference_type n, const bit_iterator< DynamicBitset > & it )
 {
     return it + n;
 }
 
 template< typename DynamicBitset >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( typename DynamicBitset::buffer_type::iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bit_iterator< DynamicBitset >
-                                 operator-( const bit_iterator< DynamicBitset > & it, typename bit_iterator< DynamicBitset >::difference_type n )
+operator-( const bit_iterator< DynamicBitset > & it, typename bit_iterator< DynamicBitset >::difference_type n )
 {
     bit_iterator< DynamicBitset > temp = it;
     temp -= n;
@@ -344,10 +364,10 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 bit_iterator< DynamicBitset >
 }
 
 template< typename DynamicBitset >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename DynamicBitset::reference
-bit_iterator< DynamicBitset >::operator[]( difference_type n ) const
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
+const_bit_iterator< DynamicBitset >::const_bit_iterator()
+    : bit_iterator_base< typename DynamicBitset::buffer_type::const_iterator >()
 {
-    return *( *this + n );
 }
 
 template< typename DynamicBitset >
@@ -406,24 +426,9 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 const_bit_iterator< DynamicBitset >
 }
 
 template< typename DynamicBitset >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 const_bit_iterator< DynamicBitset > &
-                                 const_bit_iterator< DynamicBitset >::operator+=( difference_type n )
-{
-    this->add( n );
-    return *this;
-}
-
-template< typename DynamicBitset >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 const_bit_iterator< DynamicBitset > &
-                                 const_bit_iterator< DynamicBitset >::operator-=( difference_type n )
-{
-    this->add( -n );
-    return *this;
-}
-
-template< typename DynamicBitset >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( typename DynamicBitset::buffer_type::const_iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 const_bit_iterator< DynamicBitset >
-                                 operator+( const const_bit_iterator< DynamicBitset > & it, typename const_bit_iterator< DynamicBitset >::difference_type n )
+operator+( const const_bit_iterator< DynamicBitset > & it, typename const_bit_iterator< DynamicBitset >::difference_type n )
 {
     const_bit_iterator< DynamicBitset > temp = it;
     temp += n;
@@ -431,65 +436,88 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 const_bit_iterator< DynamicBitset >
 }
 
 template< typename DynamicBitset >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( typename DynamicBitset::buffer_type::const_iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 const_bit_iterator< DynamicBitset >
-                                 operator+( typename const_bit_iterator< DynamicBitset >::difference_type n, const const_bit_iterator< DynamicBitset > & it )
+operator+( typename const_bit_iterator< DynamicBitset >::difference_type n, const const_bit_iterator< DynamicBitset > & it )
 {
     return it + n;
 }
 
 template< typename DynamicBitset >
+BOOST_DYNAMIC_BITSET_REQUIRES_RANDOM_ACCESS( typename DynamicBitset::buffer_type::const_iterator )
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 const_bit_iterator< DynamicBitset >
-                                 operator-( const const_bit_iterator< DynamicBitset > & it, typename const_bit_iterator< DynamicBitset >::difference_type n )
+operator-( const const_bit_iterator< DynamicBitset > & it, typename const_bit_iterator< DynamicBitset >::difference_type n )
 {
     const_bit_iterator< DynamicBitset > temp = it;
     temp -= n;
     return temp;
 }
 
-template< typename DynamicBitset >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename const_bit_iterator< DynamicBitset >::const_reference
-const_bit_iterator< DynamicBitset >::operator[]( difference_type n ) const
-{
-    return *( *this + n );
-}
+} // dynamic_bitset_impl
+} // namespace detail
 
-template< typename BlockIterator, typename B, typename A >
+template< typename BlockIterator, typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-from_block_range( BlockIterator first, BlockIterator last, dynamic_bitset< B, A > & result )
+from_block_range( BlockIterator first, BlockIterator last, dynamic_bitset< Block, AllocatorOrContainer > & result )
 {
+    static_assert( detail::dynamic_bitset_impl::is_block_value_type< typename std::iterator_traits< BlockIterator >::value_type, Block >::value, "the value_type of a range of blocks must be implicitly convertible to Block, and can't be bool or a floating-point type" );
+
     // PRE: distance(first, last) <= numblocks()
-    const auto it = std::copy( first, last, result.m_bits.begin() );
-    if ( it == result.m_bits.end() )
+    BOOST_TRY
     {
-        result.m_zero_unused_bits();
+        std::copy( first, last, result.m_bits.begin() );
     }
+    BOOST_CATCH( ... )
+    {
+        // The highest block may have been written.
+        result.m_zero_unused_bits();
+        BOOST_RETHROW
+    }
+    BOOST_CATCH_END
+    result.m_zero_unused_bits();
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20
-dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset()
+dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset() noexcept( std::is_nothrow_default_constructible< buffer_type >::value )
     : m_num_bits( 0 )
 {
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20
-dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset( const allocator_type & alloc )
+dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset( const allocator_type & alloc ) noexcept( std::is_nothrow_constructible< buffer_type, const allocator_type & >::value )
     : m_bits( alloc ), m_num_bits( 0 )
 {
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20
+dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset( size_type num_bits )
+    : dynamic_bitset( num_bits, 0ull )
+{
+}
+
+template< typename Block, typename AllocatorOrContainer >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
 dynamic_bitset< Block, AllocatorOrContainer >::
-    dynamic_bitset( size_type num_bits, unsigned long value, const allocator_type & alloc )
+    dynamic_bitset( size_type num_bits, unsigned long long value, const allocator_type & alloc )
     : m_bits( alloc ), m_num_bits( 0 )
 {
-    init_from_unsigned_long( num_bits, value );
+    init_from_ullong( num_bits, value );
+}
+
+template< typename Block, typename AllocatorOrContainer >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
+dynamic_bitset< Block, AllocatorOrContainer >::
+    dynamic_bitset( size_type num_bits, const allocator_type & alloc )
+    : dynamic_bitset( num_bits, 0ul, alloc )
+{
 }
 
 template< typename Block, typename AllocatorOrContainer >
 template< typename CharT, typename Traits, typename Alloc >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
 dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset(
     const std::basic_string< CharT, Traits, Alloc > &             s,
     typename std::basic_string< CharT, Traits, Alloc >::size_type pos,
@@ -499,11 +527,28 @@ dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset(
 
     : m_bits( alloc ), m_num_bits( 0 )
 {
-    init_from_string( s.c_str(), s.length(), pos, n, num_bits );
+    init_from_string< CharT, Traits >( s.c_str(), s.length(), pos, n, num_bits, CharT( '0' ), CharT( '1' ) );
 }
 
 template< typename Block, typename AllocatorOrContainer >
-template< typename CharT >
+template< typename CharT, typename Traits, typename Alloc, typename ZeroOne, typename >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
+dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset(
+    const std::basic_string< CharT, Traits, Alloc > &             s,
+    typename std::basic_string< CharT, Traits, Alloc >::size_type pos,
+    typename std::basic_string< CharT, Traits, Alloc >::size_type n,
+    ZeroOne                                                       zero,
+    ZeroOne                                                       one,
+    size_type                                                     num_bits,
+    const allocator_type &                                        alloc )
+    : m_bits( alloc ), m_num_bits( 0 )
+{
+    init_from_string< CharT, Traits >( s.c_str(), s.length(), pos, n, num_bits, zero, one );
+}
+
+template< typename Block, typename AllocatorOrContainer >
+template< typename CharT, typename >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
 dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset(
     const CharT *          s,
     std::size_t            n,
@@ -511,20 +556,52 @@ dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset(
     const allocator_type & alloc )
     : m_bits( alloc ), m_num_bits( 0 )
 {
-    init_from_string( s, std::char_traits< CharT >::length( s ), 0, n, num_bits );
+    const std::size_t length = detail::dynamic_bitset_impl::bounded_length( s, n );
+    init_from_string( s, length, 0, n, num_bits, CharT( '0' ), CharT( '1' ) );
 }
 
-#if defined( BOOST_DYNAMIC_BITSET_USE_CPP17_OR_LATER )
+template< typename Block, typename AllocatorOrContainer >
+template< typename CharT, typename ZeroOne, typename >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
+dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset(
+    const CharT *          s,
+    std::size_t            n,
+    ZeroOne                zero,
+    ZeroOne                one,
+    size_type              num_bits,
+    const allocator_type & alloc )
+    : m_bits( alloc ), m_num_bits( 0 )
+{
+    const std::size_t length = detail::dynamic_bitset_impl::bounded_length( s, n );
+    init_from_string( s, length, 0, n, num_bits, zero, one );
+}
+
+#if ! defined( BOOST_NO_CXX17_HDR_STRING_VIEW )
 
 template< typename Block, typename AllocatorOrContainer >
 template< typename CharT, typename Traits >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
 dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset(
     std::basic_string_view< CharT, Traits > sv,
     size_type                               num_bits,
     const allocator_type &                  alloc )
     : m_bits( alloc ), m_num_bits( 0 )
 {
-    init_from_string( sv.data(), sv.length(), 0, sv.length(), num_bits );
+    init_from_string< CharT, Traits >( sv.data(), sv.length(), 0, sv.length(), num_bits, CharT( '0' ), CharT( '1' ) );
+}
+
+template< typename Block, typename AllocatorOrContainer >
+template< typename CharT, typename Traits, typename ZeroOne, typename >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
+dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset(
+    std::basic_string_view< CharT, Traits > sv,
+    ZeroOne                                 zero,
+    ZeroOne                                 one,
+    size_type                               num_bits,
+    const allocator_type &                  alloc )
+    : m_bits( alloc ), m_num_bits( 0 )
+{
+    init_from_string< CharT, Traits >( sv.data(), sv.length(), 0, sv.length(), num_bits, zero, one );
 }
 
 #endif
@@ -557,6 +634,14 @@ dynamic_bitset< Block, AllocatorOrContainer >::dynamic_bitset( const dynamic_bit
 }
 
 template< typename Block, typename AllocatorOrContainer >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
+dynamic_bitset< Block, AllocatorOrContainer >::
+    dynamic_bitset( const dynamic_bitset & b, const allocator_type & alloc )
+    : m_bits( b.m_bits, alloc ), m_num_bits( b.m_num_bits )
+{
+}
+
+template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >::~dynamic_bitset()
 {
     BOOST_ASSERT( m_check_invariants() );
@@ -564,21 +649,21 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >::
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::iterator
-dynamic_bitset< Block, AllocatorOrContainer >::begin()
+dynamic_bitset< Block, AllocatorOrContainer >::begin() noexcept
 {
     return iterator( m_bits.begin(), 0 );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::const_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::begin() const
+dynamic_bitset< Block, AllocatorOrContainer >::begin() const noexcept
 {
     return const_iterator( m_bits.cbegin(), 0 );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::iterator
-dynamic_bitset< Block, AllocatorOrContainer >::end()
+dynamic_bitset< Block, AllocatorOrContainer >::end() noexcept
 {
     if ( count_extra_bits() == 0 ) {
         return iterator( m_bits.end(), 0 );
@@ -589,7 +674,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::end()
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::const_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::end() const
+dynamic_bitset< Block, AllocatorOrContainer >::end() const noexcept
 {
     if ( count_extra_bits() == 0 ) {
         return const_iterator( m_bits.cend(), 0 );
@@ -600,56 +685,56 @@ dynamic_bitset< Block, AllocatorOrContainer >::end() const
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reverse_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::rbegin()
+dynamic_bitset< Block, AllocatorOrContainer >::rbegin() noexcept
 {
     return reverse_iterator( end() );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::const_reverse_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::rbegin() const
+dynamic_bitset< Block, AllocatorOrContainer >::rbegin() const noexcept
 {
     return const_reverse_iterator( end() );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reverse_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::rend()
+dynamic_bitset< Block, AllocatorOrContainer >::rend() noexcept
 {
     return reverse_iterator( begin() );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::const_reverse_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::rend() const
+dynamic_bitset< Block, AllocatorOrContainer >::rend() const noexcept
 {
     return const_reverse_iterator( begin() );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::const_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::cbegin() const
+dynamic_bitset< Block, AllocatorOrContainer >::cbegin() const noexcept
 {
     return const_iterator( begin() );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::const_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::cend() const
+dynamic_bitset< Block, AllocatorOrContainer >::cend() const noexcept
 {
     return const_iterator( end() );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::const_reverse_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::crbegin() const
+dynamic_bitset< Block, AllocatorOrContainer >::crbegin() const noexcept
 {
     return const_reverse_iterator( end() );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::const_reverse_iterator
-dynamic_bitset< Block, AllocatorOrContainer >::crend() const
+dynamic_bitset< Block, AllocatorOrContainer >::crend() const noexcept
 {
     return const_reverse_iterator( begin() );
 }
@@ -657,9 +742,9 @@ dynamic_bitset< Block, AllocatorOrContainer >::crend() const
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 dynamic_bitset< Block, AllocatorOrContainer >::
-    swap( dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept
+    swap( dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept( detail::dynamic_bitset_impl::is_nothrow_swappable< buffer_type >::value )
 {
-    std::swap( m_bits, b.m_bits );
+    detail::dynamic_bitset_impl::adl_swap( m_bits, b.m_bits );
     std::swap( m_num_bits, b.m_num_bits );
 }
 
@@ -668,7 +753,7 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::
 operator=( const dynamic_bitset< Block, AllocatorOrContainer > & b )
 {
-    m_bits     = b.m_bits;
+    m_assign_bits( b.m_bits );
     m_num_bits = b.m_num_bits;
     return *this;
 }
@@ -676,34 +761,44 @@ operator=( const dynamic_bitset< Block, AllocatorOrContainer > & b )
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20
 dynamic_bitset< Block, AllocatorOrContainer >::
-    dynamic_bitset( dynamic_bitset< Block, AllocatorOrContainer > && b )
+    dynamic_bitset( dynamic_bitset< Block, AllocatorOrContainer > && b ) noexcept( std::is_nothrow_move_constructible< buffer_type >::value )
     : m_bits( std::move( b.m_bits ) ), m_num_bits( std::move( b.m_num_bits ) )
 {
-    // Required so that BOOST_ASSERT(m_check_invariants()); works.
-    BOOST_ASSERT( ( b.m_bits = buffer_type( get_allocator() ) ).empty() );
-    b.m_num_bits = 0;
+    // A moved-from buffer isn't necessarily empty.
+    b.clear();
+}
+
+template< typename Block, typename AllocatorOrContainer >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20
+dynamic_bitset< Block, AllocatorOrContainer >::
+    dynamic_bitset( dynamic_bitset< Block, AllocatorOrContainer > && b, const allocator_type & alloc ) noexcept( std::is_nothrow_constructible< buffer_type, buffer_type &&, const allocator_type & >::value )
+    : m_bits( std::move( b.m_bits ), alloc ), m_num_bits( b.m_num_bits )
+{
+    // A moved-from buffer isn't necessarily empty (e.g. if the
+    // allocators compare unequal).
+    b.clear();
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::
-operator=( dynamic_bitset< Block, AllocatorOrContainer > && b )
+operator=( dynamic_bitset< Block, AllocatorOrContainer > && b ) noexcept( std::is_nothrow_move_assignable< buffer_type >::value )
 {
     if ( &b == this ) {
         return *this;
     }
 
-    m_bits     = std::move( b.m_bits );
+    m_assign_bits( std::move( b.m_bits ) );
     m_num_bits = std::move( b.m_num_bits );
-    // Required so that BOOST_ASSERT(m_check_invariants()); works.
-    BOOST_ASSERT( ( b.m_bits = buffer_type( get_allocator() ) ).empty() );
-    b.m_num_bits = 0;
+    // A moved-from buffer isn't necessarily empty (e.g. if the
+    // allocators don't propagate and compare unequal).
+    b.clear();
     return *this;
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::allocator_type
-dynamic_bitset< Block, AllocatorOrContainer >::get_allocator() const
+dynamic_bitset< Block, AllocatorOrContainer >::get_allocator() const noexcept
 {
     return m_bits.get_allocator();
 }
@@ -752,7 +847,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 dynamic_bitset< Block, AllocatorOrContainer >::
-    clear() // no throw
+    clear() noexcept
 {
     m_bits.clear();
     m_num_bits = 0;
@@ -833,19 +928,53 @@ template< typename BlockInputIterator >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 dynamic_bitset< Block, AllocatorOrContainer >::append( BlockInputIterator first, BlockInputIterator last ) // strong guarantee
 {
-    typename std::iterator_traits< BlockInputIterator >::iterator_category cat;
-    m_append( first, last, cat );
+    // Note that the static_casts to Block in m_append(), which avoid
+    // warnings about narrowing and sign conversions, would accept a
+    // value_type which converts to Block only explicitly (e.g.
+    // std::byte), if it weren't for this static_assert.
+    static_assert( detail::dynamic_bitset_impl::is_block_value_type< typename std::iterator_traits< BlockInputIterator >::value_type, Block >::value, "the value_type of a range of blocks must be implicitly convertible to Block, and can't be bool or a floating-point type" );
+
+    const size_type old_size = size();
+    BOOST_TRY
+    {
+        typename std::iterator_traits< BlockInputIterator >::iterator_category cat;
+        m_append( first, last, cat );
+    }
+    BOOST_CATCH( ... )
+    {
+        // This only shrinks the buffer, so it doesn't throw. It also
+        // clears any bit that m_append() set beyond old_size in the old
+        // highest block.
+        resize( old_size );
+        BOOST_RETHROW
+    }
+    BOOST_CATCH_END
 }
 
 //-----------------------------------------------------------------------------
 // bitset operations
+
+// NOTE:
+//  In the loops of the four compound assignment operators below and of
+//  flip(), we read num_blocks() and the begin iterators only once, so
+//  that the compiler can vectorize them without having to prove that
+//  the block stores don't change the internal pointers of the buffers
+//  (MSVC does no type-based alias analysis, and an unsigned char lvalue
+//  may alias anything). And we increment the iterators, rather than
+//  writing *( p + i ), because the container iterators are only
+//  required to be bidirectional; but we loop on a count, rather than on
+//  a pair of iterators, because MSVC vectorizes only the former.
+//
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::operator&=( const dynamic_bitset & rhs )
 {
     BOOST_ASSERT( size() == rhs.size() );
-    for ( size_type i = 0; i < num_blocks(); ++i ) {
-        m_bits[ i ] &= rhs.m_bits[ i ];
+    const size_type                      n = num_blocks();
+    typename buffer_type::iterator       p = m_bits.begin();
+    typename buffer_type::const_iterator q = rhs.m_bits.begin();
+    for ( size_type i = 0; i < n; ++i, ++p, ++q ) {
+        *p &= *q;
     }
     return *this;
 }
@@ -855,8 +984,11 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::operator|=( const dynamic_bitset & rhs )
 {
     BOOST_ASSERT( size() == rhs.size() );
-    for ( size_type i = 0; i < num_blocks(); ++i ) {
-        m_bits[ i ] |= rhs.m_bits[ i ];
+    const size_type                      n = num_blocks();
+    typename buffer_type::iterator       p = m_bits.begin();
+    typename buffer_type::const_iterator q = rhs.m_bits.begin();
+    for ( size_type i = 0; i < n; ++i, ++p, ++q ) {
+        *p |= *q;
     }
     // m_zero_unused_bits();
     return *this;
@@ -867,8 +999,11 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::operator^=( const dynamic_bitset & rhs )
 {
     BOOST_ASSERT( size() == rhs.size() );
-    for ( size_type i = 0; i < this->num_blocks(); ++i ) {
-        m_bits[ i ] ^= rhs.m_bits[ i ];
+    const size_type                      n = num_blocks();
+    typename buffer_type::iterator       p = m_bits.begin();
+    typename buffer_type::const_iterator q = rhs.m_bits.begin();
+    for ( size_type i = 0; i < n; ++i, ++p, ++q ) {
+        *p ^= *q;
     }
     // m_zero_unused_bits();
     return *this;
@@ -879,8 +1014,11 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::operator-=( const dynamic_bitset & rhs )
 {
     BOOST_ASSERT( size() == rhs.size() );
-    for ( size_type i = 0; i < num_blocks(); ++i ) {
-        m_bits[ i ] &= ~rhs.m_bits[ i ];
+    const size_type                      n = num_blocks();
+    typename buffer_type::iterator       p = m_bits.begin();
+    typename buffer_type::const_iterator q = rhs.m_bits.begin();
+    for ( size_type i = 0; i < n; ++i, ++p, ++q ) {
+        *p &= ~*q;
     }
     // m_zero_unused_bits();
     return *this;
@@ -893,7 +1031,7 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
 //
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
-                                 dynamic_bitset< Block, AllocatorOrContainer >::operator<<=( size_type n )
+                                 dynamic_bitset< Block, AllocatorOrContainer >::operator<<=( size_type n ) noexcept
 {
     if ( n >= m_num_bits ) {
         return reset();
@@ -914,10 +1052,10 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
             b[ div ] = b[ 0 ] << r;
 
         } else {
-            for ( size_type i = last - div; i > 0; --i ) {
-                b[ i + div ] = b[ i ];
-            }
-            b[ div ] = b[ 0 ];
+            // Here div is >= 1, so the destination range ends past the
+            // source range, as std::copy_backward() requires.
+            typedef typename std::iterator_traits< typename buffer_type::iterator >::difference_type block_difference_type;
+            std::copy_backward( b.begin(), std::next( b.begin(), static_cast< block_difference_type >( num_blocks() - div ) ), b.end() );
         }
 
         // zero out div blocks at the least significant end
@@ -934,9 +1072,9 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
 // NOTE:
 //  See the comments to operator <<=.
 //
-template< typename B, typename A >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< B, A > &
-                                 dynamic_bitset< B, A >::operator>>=( size_type n )
+template< typename Block, typename AllocatorOrContainer >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
+                                 dynamic_bitset< Block, AllocatorOrContainer >::operator>>=( size_type n ) noexcept
 {
     if ( n >= m_num_bits ) {
         return reset();
@@ -959,6 +1097,9 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< B, A > &
         }
 
         else {
+            // We don't use std::copy() here: it would be a memmove() of
+            // overlapping ranges, which some implementations do much
+            // more slowly than this loop when the ranges are close.
             for ( size_type i = div; i <= last; ++i ) {
                 b[ i - div ] = b[ i ];
             }
@@ -967,7 +1108,8 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< B, A > &
         }
 
         // div blocks are zero filled at the most significant end
-        std::fill_n( m_bits.begin() + ( num_blocks() - div ), div, static_cast< block_type >( 0 ) );
+        typedef typename std::iterator_traits< typename buffer_type::iterator >::difference_type block_difference_type;
+        std::fill_n( std::next( m_bits.begin(), static_cast< block_difference_type >( num_blocks() - div ) ), div, static_cast< block_type >( 0 ) );
     }
 
     return *this;
@@ -978,7 +1120,8 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >
                                  dynamic_bitset< Block, AllocatorOrContainer >::operator<<( size_type n ) const
 {
     dynamic_bitset r( *this );
-    return r <<= n;
+    r <<= n;
+    return r;
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -986,7 +1129,30 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >
                                  dynamic_bitset< Block, AllocatorOrContainer >::operator>>( size_type n ) const
 {
     dynamic_bitset r( *this );
-    return r >>= n;
+    r >>= n;
+    return r;
+}
+
+template< typename Block, typename AllocatorOrContainer >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >
+                                 dynamic_bitset< Block, AllocatorOrContainer >::extract( size_type pos, size_type len ) const
+{
+    BOOST_ASSERT( pos <= m_num_bits );
+
+    dynamic_bitset  r( (std::min)( len, m_num_bits - pos ), std::allocator_traits< allocator_type >::select_on_container_copy_construction( get_allocator() ) );
+    const size_type first = block_index( pos );
+    const int       shift = bit_index( pos );
+
+    // Block i of the result is made of the high bits of block first + i
+    // and, unless shift is zero, the low bits of the next block, if any.
+    for ( size_type i = 0; i < r.num_blocks(); ++i ) {
+        r.m_bits[ i ] = m_bits[ first + i ] >> shift;
+        if ( shift != 0 && first + i + 1 < num_blocks() ) {
+            r.m_bits[ i ] |= m_bits[ first + i + 1 ] << ( bits_per_block - shift );
+        }
+    }
+    r.m_zero_unused_bits();
+    return r;
 }
 
 //-----------------------------------------------------------------------------
@@ -997,9 +1163,9 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::set( size_type pos, size_type len, bool val )
 {
     if ( val ) {
-        return range_operation( pos, len, set_block_partial, set_block_full );
+        return range_operation< set_operation >( pos, len );
     } else {
-        return range_operation( pos, len, reset_block_partial, reset_block_full );
+        return range_operation< reset_operation >( pos, len );
     }
 }
 
@@ -1020,7 +1186,7 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
-                                 dynamic_bitset< Block, AllocatorOrContainer >::set()
+                                 dynamic_bitset< Block, AllocatorOrContainer >::set() noexcept
 {
     std::fill( m_bits.begin(), m_bits.end(), Block( -1 ) );
     m_zero_unused_bits();
@@ -1031,7 +1197,7 @@ template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::reset( size_type pos, size_type len )
 {
-    return range_operation( pos, len, reset_block_partial, reset_block_full );
+    return range_operation< reset_operation >( pos, len );
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -1045,7 +1211,7 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
-                                 dynamic_bitset< Block, AllocatorOrContainer >::reset()
+                                 dynamic_bitset< Block, AllocatorOrContainer >::reset() noexcept
 {
     std::fill( m_bits.begin(), m_bits.end(), Block( 0 ) );
     return *this;
@@ -1055,7 +1221,7 @@ template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
                                  dynamic_bitset< Block, AllocatorOrContainer >::flip( size_type pos, size_type len )
 {
-    return range_operation( pos, len, flip_block_partial, flip_block_full );
+    return range_operation< flip_operation >( pos, len );
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -1069,10 +1235,13 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
-                                 dynamic_bitset< Block, AllocatorOrContainer >::flip()
+                                 dynamic_bitset< Block, AllocatorOrContainer >::flip() noexcept
 {
-    for ( size_type i = 0; i < num_blocks(); ++i ) {
-        m_bits[ i ] = ~m_bits[ i ];
+    // See the NOTE before operator&=().
+    const size_type                n = num_blocks();
+    typename buffer_type::iterator p = m_bits.begin();
+    for ( size_type i = 0; i < n; ++i, ++p ) {
+        *p = ~*p;
     }
     m_zero_unused_bits();
     return *this;
@@ -1121,7 +1290,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::test_set( size_type pos, bool val
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-dynamic_bitset< Block, AllocatorOrContainer >::all() const
+dynamic_bitset< Block, AllocatorOrContainer >::all() const noexcept
 {
     const int        extra_bits        = count_extra_bits();
     const block_type all_ones          = Block( -1 );
@@ -1143,7 +1312,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::all() const
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-dynamic_bitset< Block, AllocatorOrContainer >::any() const
+dynamic_bitset< Block, AllocatorOrContainer >::any() const noexcept
 {
     for ( size_type i = 0; i < num_blocks(); ++i ) {
         if ( m_bits[ i ] ) {
@@ -1155,7 +1324,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::any() const
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-dynamic_bitset< Block, AllocatorOrContainer >::none() const
+dynamic_bitset< Block, AllocatorOrContainer >::none() const noexcept
 {
     return ! any();
 }
@@ -1187,6 +1356,7 @@ template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::reference
 dynamic_bitset< Block, AllocatorOrContainer >::operator[]( size_type pos )
 {
+    BOOST_ASSERT( pos < m_num_bits );
     return reference( m_bits[ block_index( pos ) ], bit_index( pos ) );
 }
 
@@ -1247,20 +1417,34 @@ dynamic_bitset< Block, AllocatorOrContainer >::
     return to_number< unsigned long >();
 }
 
+template< typename Block, typename AllocatorOrContainer >
+template< typename CharT, typename Traits, typename Allocator >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20 std::basic_string< CharT, Traits, Allocator >
+dynamic_bitset< Block, AllocatorOrContainer >::to_string( CharT zero, CharT one ) const
+{
+    std::basic_string< CharT, Traits, Allocator > s;
+    detail::dynamic_bitset_impl::to_string_helper( *this, s, false, zero, one );
+    return s;
+}
+
 template< typename Block, typename AllocatorOrContainer, typename StringT >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 to_string( const dynamic_bitset< Block, AllocatorOrContainer > & b, StringT & s )
 {
-    to_string_helper( b, s, false );
+    typedef typename StringT::value_type CharT;
+
+    detail::dynamic_bitset_impl::to_string_helper( b, s, false, CharT( '0' ), CharT( '1' ) );
 }
 
 // Differently from to_string this function dumps out every bit of the
 // internal representation (may be useful for debugging purposes)
-template< typename B, typename A, typename StringT >
+template< typename Block, typename AllocatorOrContainer, typename StringT >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-dump_to_string( const dynamic_bitset< B, A > & b, StringT & s )
+dump_to_string( const dynamic_bitset< Block, AllocatorOrContainer > & b, StringT & s )
 {
-    to_string_helper( b, s, true /* = dump_all */ );
+    typedef typename StringT::value_type CharT;
+
+    detail::dynamic_bitset_impl::to_string_helper( b, s, true /* = dump_all */, CharT( '0' ), CharT( '1' ) );
 }
 
 template< typename Block, typename AllocatorOrContainer, typename BlockOutputIterator >
@@ -1290,16 +1474,24 @@ template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::size_type
 dynamic_bitset< Block, AllocatorOrContainer >::max_size() const noexcept
 {
-    // The semantics of vector<>::max_size() aren't very clear (see lib
-    // issue 197).
+    // The semantics of the max_size() of containers aren't very clear
+    // (see lib issue 197).
     //
     // Because of that, I was tempted to not provide this function
     // at all, but the user could need it if they provide their own
     // allocator.
+    //
+    // The result is capped at the maximum value of difference_type, so
+    // that the difference of any two iterators is representable, and at
+    // that of size_type, which is the smaller one on 32-bit platforms.
+    // The cap is a whole number of blocks, so that the number of bits in
+    // the blocks of any bitset is representable too.
 
-    const size_type m = m_bits.max_size();
+    const size_type      m        = m_bits.max_size();
+    const std::uintmax_t diff_max = static_cast< std::uintmax_t >( ( std::numeric_limits< difference_type >::max )() );
+    const size_type      cap      = ( diff_max < size_type( -1 ) ? static_cast< size_type >( diff_max ) : size_type( -1 ) ) / bits_per_block * bits_per_block;
 
-    return m <= ( size_type( -1 ) / bits_per_block ) ? m * bits_per_block : size_type( -1 );
+    return m <= cap / bits_per_block ? m * bits_per_block : cap;
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -1313,7 +1505,12 @@ template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::size_type
 dynamic_bitset< Block, AllocatorOrContainer >::capacity() const noexcept
 {
-    return m_bits.capacity() * bits_per_block;
+    // The container can have room for more blocks than a bitset may
+    // have, and their bits might not be representable.
+    const size_type c = m_bits.capacity();
+    const size_type m = max_size();
+
+    return c <= m / bits_per_block ? c * bits_per_block : m;
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -1328,7 +1525,11 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 dynamic_bitset< Block, AllocatorOrContainer >::shrink_to_fit()
 {
     if ( m_bits.size() < m_bits.capacity() ) {
-        buffer_type( m_bits ).swap( m_bits );
+        // The copy must use our allocator: the one returned by
+        // select_on_container_copy_construction() may compare unequal
+        // to it (e.g. with std::pmr::polymorphic_allocator), and then
+        // the swap would have undefined behavior.
+        buffer_type( m_bits, m_bits.get_allocator() ).swap( m_bits );
     }
 }
 
@@ -1393,21 +1594,31 @@ template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::size_type
 dynamic_bitset< Block, AllocatorOrContainer >::m_do_find_from( size_type first_block, bool value ) const
 {
-    size_type i = std::distance( m_bits.begin(), std::find_if( m_bits.begin() + first_block, m_bits.end(), value ? m_not_empty : m_not_full ) );
+    typedef typename std::iterator_traits< typename buffer_type::const_iterator >::difference_type block_difference_type;
 
-    if ( i >= num_blocks() ) {
+    BOOST_ASSERT( first_block <= num_blocks() );
+
+    // We used std::find_if(), here, with a function pointer predicate,
+    // but that cost a call per block.
+    const Block                                skipped = value ? Block( 0 ) : Block( -1 );
+    const typename buffer_type::const_iterator last    = m_bits.end();
+    typename buffer_type::const_iterator       it      = std::next( m_bits.begin(), static_cast< block_difference_type >( first_block ) );
+    while ( it != last && *it == skipped ) {
+        ++it;
+    }
+
+    if ( it == last ) {
         return npos; // not found
     }
 
-    const Block b = value
-                      ? m_bits[ i ]
-                      : m_bits[ i ] ^ Block( -1 );
-    return i * bits_per_block + static_cast< size_type >( detail::lowest_bit( b ) );
+    // *it ^ skipped has a one wherever *it has a bit with value `value`.
+    const size_type i = static_cast< size_type >( std::distance( m_bits.begin(), it ) );
+    return i * bits_per_block + static_cast< size_type >( detail::dynamic_bitset_impl::lowest_bit( *it ^ skipped ) );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::size_type
-dynamic_bitset< Block, AllocatorOrContainer >::find_first( size_type pos ) const
+dynamic_bitset< Block, AllocatorOrContainer >::find_first( size_type pos ) const noexcept
 {
     const size_type sz = size();
     if ( pos >= sz ) {
@@ -1421,13 +1632,13 @@ dynamic_bitset< Block, AllocatorOrContainer >::find_first( size_type pos ) const
     const Block     fore  = m_bits[ blk ] >> ind;
 
     const bool      found = m_not_empty( fore );
-    return found ? pos + static_cast< size_type >( detail::lowest_bit( fore ) )
+    return found ? pos + static_cast< size_type >( detail::dynamic_bitset_impl::lowest_bit( fore ) )
                  : m_do_find_from( blk + 1, true );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::size_type
-dynamic_bitset< Block, AllocatorOrContainer >::find_first_off( size_type pos ) const
+dynamic_bitset< Block, AllocatorOrContainer >::find_first_off( size_type pos ) const noexcept
 {
     if ( pos >= size() ) {
         return npos;
@@ -1439,7 +1650,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::find_first_off( size_type pos ) c
     bool            found              = false;
     int             lowest_off_bit_pos = -1;
     if ( m_not_full( fore ) ) {
-        lowest_off_bit_pos = detail::lowest_bit( fore ^ Block( -1 ) );
+        lowest_off_bit_pos = detail::dynamic_bitset_impl::lowest_bit( fore ^ Block( -1 ) );
         // don't consider a zero introduced by m_bits[ blk ] >> ind as found
         found              = lowest_off_bit_pos <= ( bits_per_block - 1 - ind );
     }
@@ -1454,7 +1665,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::find_first_off( size_type pos ) c
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::size_type
-dynamic_bitset< Block, AllocatorOrContainer >::find_next( size_type pos ) const
+dynamic_bitset< Block, AllocatorOrContainer >::find_next( size_type pos ) const noexcept
 {
     return pos == npos
              ? npos
@@ -1463,7 +1674,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::find_next( size_type pos ) const
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 typename dynamic_bitset< Block, AllocatorOrContainer >::size_type
-dynamic_bitset< Block, AllocatorOrContainer >::find_next_off( size_type pos ) const
+dynamic_bitset< Block, AllocatorOrContainer >::find_next_off( size_type pos ) const noexcept
 {
     return pos == npos
              ? npos
@@ -1475,7 +1686,7 @@ dynamic_bitset< Block, AllocatorOrContainer >::find_next_off( size_type pos ) co
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-operator==( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b )
+operator==( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept
 {
     return ( a.m_num_bits == b.m_num_bits )
         && ( a.m_bits == b.m_bits );
@@ -1483,14 +1694,14 @@ operator==( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynam
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-operator!=( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b )
+operator!=( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept
 {
     return ! ( a == b );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-operator<( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b )
+operator<( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept
 {
     typedef typename dynamic_bitset< Block, AllocatorOrContainer >::size_type size_type;
 
@@ -1529,48 +1740,41 @@ operator<( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynami
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-operator<=( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b )
+operator<=( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept
 {
     return ! ( a > b );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-operator>( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b )
+operator>( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept
 {
     return b < a;
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 bool
-operator>=( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b )
+operator>=( const dynamic_bitset< Block, AllocatorOrContainer > & a, const dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept
 {
     return ! ( a < b );
 }
 
-template< typename B, typename A, typename StringT >
+template< typename Block, typename AllocatorOrContainer, typename StringT >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-to_string_helper( const dynamic_bitset< B, A > & b, StringT & s, bool dump_all )
+detail::dynamic_bitset_impl::to_string_helper( const dynamic_bitset< Block, AllocatorOrContainer > & b, StringT & s, bool dump_all, typename StringT::value_type zero, typename StringT::value_type one )
 {
-    typedef typename StringT::traits_type              Tr;
-    typedef typename StringT::value_type               Ch;
-
-    const std::ctype< Ch > &                           fac  = std::use_facet< std::ctype< Ch > >( std::locale() );
-    const Ch                                           zero = fac.widen( '0' );
-    const Ch                                           one  = fac.widen( '1' );
+    typedef typename StringT::traits_type                                     Tr;
 
     // Note that this function may access (when
     // dump_all == true) bits beyond position size() - 1
 
-    typedef typename dynamic_bitset< B, A >::size_type size_type;
+    typedef typename dynamic_bitset< Block, AllocatorOrContainer >::size_type size_type;
 
-    const size_type                                    len = dump_all ? dynamic_bitset< B, A >::bits_per_block * b.num_blocks() : b.size();
-    s.assign( len, zero );
+    const size_type                                                           len = dump_all ? dynamic_bitset< Block, AllocatorOrContainer >::bits_per_block * b.num_blocks() : b.size();
+    s.resize( len );
 
     for ( size_type i = 0; i < len; ++i ) {
-        if ( b.m_unchecked_test( i ) ) {
-            Tr::assign( s[ len - 1 - i ], one );
-        }
+        Tr::assign( s[ len - 1 - i ], b.m_unchecked_test( i ) ? one : zero );
     }
 }
 
@@ -1579,7 +1783,7 @@ to_string_helper( const dynamic_bitset< B, A > & b, StringT & s, bool dump_all )
 
 template< typename Block, typename AllocatorOrContainer >
 std::size_t
-hash_value( const dynamic_bitset< Block, AllocatorOrContainer > & a )
+hash_value( const dynamic_bitset< Block, AllocatorOrContainer > & a ) noexcept
 {
     std::size_t res = hash_value( a.m_num_bits );
     boost::hash_combine( res, a.m_bits );
@@ -1589,9 +1793,9 @@ hash_value( const dynamic_bitset< Block, AllocatorOrContainer > & a )
 //-----------------------------------------------------------------------------
 // stream operations
 
-template< typename Ch, typename Tr, typename Block, typename Alloc >
+template< typename Ch, typename Tr, typename Block, typename AllocatorOrContainer >
 std::basic_ostream< Ch, Tr > &
-operator<<( std::basic_ostream< Ch, Tr > & os, const dynamic_bitset< Block, Alloc > & b )
+operator<<( std::basic_ostream< Ch, Tr > & os, const dynamic_bitset< Block, AllocatorOrContainer > & b )
 {
     using namespace std;
 
@@ -1605,16 +1809,16 @@ operator<<( std::basic_ostream< Ch, Tr > & os, const dynamic_bitset< Block, Allo
 
         BOOST_TRY
         {
-            typedef typename dynamic_bitset< Block, Alloc >::size_type bitset_size_type;
-            typedef basic_streambuf< Ch, Tr >                          buffer_type;
+            typedef typename dynamic_bitset< Block, AllocatorOrContainer >::size_type bitset_size_type;
+            typedef basic_streambuf< Ch, Tr >                                         buffer_type;
 
-            buffer_type *                                              buf         = os.rdbuf();
+            buffer_type *                                                             buf         = os.rdbuf();
             // careful: os.width() is signed (and can be < 0)
-            const bitset_size_type                                     width       = ( os.width() <= 0 ) ? 0 : static_cast< bitset_size_type >( os.width() );
-            streamsize                                                 npad        = ( width <= b.size() ) ? 0 : width - b.size();
+            const bitset_size_type                                                    width       = ( os.width() <= 0 ) ? 0 : static_cast< bitset_size_type >( os.width() );
+            streamsize                                                                npad        = ( width <= b.size() ) ? 0 : width - b.size();
 
-            const Ch                                                   fill_char   = os.fill();
-            const ios_base::fmtflags                                   adjustfield = os.flags() & ios_base::adjustfield;
+            const Ch                                                                  fill_char   = os.fill();
+            const ios_base::fmtflags                                                  adjustfield = os.flags() & ios_base::adjustfield;
 
             // if needed fill at left; pad is decreased along the way
             if ( adjustfield != ios_base::left ) {
@@ -1676,21 +1880,21 @@ operator<<( std::basic_ostream< Ch, Tr > & os, const dynamic_bitset< Block, Allo
     return os;
 }
 
-template< typename Ch, typename Tr, typename Block, typename Alloc >
+template< typename Ch, typename Tr, typename Block, typename AllocatorOrContainer >
 std::basic_istream< Ch, Tr > &
-operator>>( std::basic_istream< Ch, Tr > & is, dynamic_bitset< Block, Alloc > & b )
+operator>>( std::basic_istream< Ch, Tr > & is, dynamic_bitset< Block, AllocatorOrContainer > & b )
 {
     using namespace std;
 
-    typedef dynamic_bitset< Block, Alloc >   bitset_type;
-    typedef typename bitset_type::size_type  size_type;
+    typedef dynamic_bitset< Block, AllocatorOrContainer > bitset_type;
+    typedef typename bitset_type::size_type               size_type;
 
-    const streamsize                         w                          = is.width();
-    const size_type                          limit                      = 0 < w && static_cast< size_type >( w ) < b.max_size() ? static_cast< size_type >( w ) : b.max_size();
+    const streamsize                                      w                             = is.width();
+    const size_type                                       limit                         = 0 < w && static_cast< size_type >( w ) < b.max_size() ? static_cast< size_type >( w ) : b.max_size();
 
-    bool                                     exceptions_are_from_vector = false;
-    ios_base::iostate                        err                        = ios_base::goodbit;
-    typename basic_istream< Ch, Tr >::sentry cerberos( is ); // skips whitespace
+    bool                                                  exceptions_are_from_container = false;
+    ios_base::iostate                                     err                           = ios_base::goodbit;
+    typename basic_istream< Ch, Tr >::sentry              cerberos( is ); // skips whitespace
     if ( cerberos ) {
         // in accordance with the resolution of library issue 303
         const Ch zero = is.widen( '0' );
@@ -1714,21 +1918,21 @@ operator>>( std::basic_istream< Ch, Tr > & is, dynamic_bitset< Block, Alloc > & 
                         break; // non digit character
                     }
 
-                    exceptions_are_from_vector = true;
+                    exceptions_are_from_container = true;
                     appender.do_append( is_one );
-                    exceptions_are_from_vector = false;
+                    exceptions_are_from_container = false;
                 }
 
             } // for
         }
         BOOST_CATCH( ... )
         {
-            // catches from stream buf, or from vector:
+            // catches from stream buf, or from the underlying container:
             //
-            // bits_stored bits have been extracted and stored, and
+            // b.size() bits have been extracted and stored, and
             // either no further character is extractable or we can't
-            // append to the underlying vector (out of memory)
-            if ( exceptions_are_from_vector ) {
+            // append to the underlying container (out of memory)
+            if ( exceptions_are_from_container ) {
                 BOOST_RETHROW
             }
 
@@ -1769,7 +1973,8 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >
                                  operator&( const dynamic_bitset< Block, AllocatorOrContainer > & x, const dynamic_bitset< Block, AllocatorOrContainer > & y )
 {
     dynamic_bitset< Block, AllocatorOrContainer > b( x );
-    return b &= y;
+    b &= y;
+    return b;
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -1777,7 +1982,8 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >
                                  operator|( const dynamic_bitset< Block, AllocatorOrContainer > & x, const dynamic_bitset< Block, AllocatorOrContainer > & y )
 {
     dynamic_bitset< Block, AllocatorOrContainer > b( x );
-    return b |= y;
+    b |= y;
+    return b;
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -1785,7 +1991,8 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >
                                  operator^( const dynamic_bitset< Block, AllocatorOrContainer > & x, const dynamic_bitset< Block, AllocatorOrContainer > & y )
 {
     dynamic_bitset< Block, AllocatorOrContainer > b( x );
-    return b ^= y;
+    b ^= y;
+    return b;
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -1793,7 +2000,8 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >
                                  operator-( const dynamic_bitset< Block, AllocatorOrContainer > & x, const dynamic_bitset< Block, AllocatorOrContainer > & y )
 {
     dynamic_bitset< Block, AllocatorOrContainer > b( x );
-    return b -= y;
+    b -= y;
+    return b;
 }
 
 //-----------------------------------------------------------------------------
@@ -1801,7 +2009,7 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer >
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-swap( dynamic_bitset< Block, AllocatorOrContainer > & a, dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept
+swap( dynamic_bitset< Block, AllocatorOrContainer > & a, dynamic_bitset< Block, AllocatorOrContainer > & b ) noexcept( noexcept( a.swap( b ) ) )
 {
     a.swap( b );
 }
@@ -1841,10 +2049,12 @@ dynamic_bitset< Block, AllocatorOrContainer >::m_highest_block() const
 }
 
 template< typename Block, typename AllocatorOrContainer >
+template< typename Operation >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
-                                 dynamic_bitset< Block, AllocatorOrContainer >::range_operation(
-    size_type pos, size_type len, Block ( *partial_block_operation )( Block, size_type, size_type ), Block ( *full_block_operation )( Block ) )
+                                 dynamic_bitset< Block, AllocatorOrContainer >::range_operation( size_type pos, size_type len )
 {
+    typedef typename std::iterator_traits< typename buffer_type::iterator >::difference_type block_difference_type;
+
     BOOST_ASSERT( pos + len <= m_num_bits );
 
     // Do nothing in case of zero length
@@ -1866,7 +2076,7 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
 
     if ( first_block == last_block ) {
         // Filling only a sub-block of a block
-        m_bits[ first_block ] = partial_block_operation( m_bits[ first_block ], first_bit_index, last_bit_index );
+        m_bits[ first_block ] = Operation::partial( m_bits[ first_block ], first_bit_index, last_bit_index );
     } else {
         // Check if the corner blocks won't be fully filled with 'val'
         const size_type first_block_shift = bit_index( pos ) ? 1 : 0;
@@ -1879,18 +2089,18 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 dynamic_bitset< Block, AllocatorOrContainer > &
         const size_type first_full_block  = first_block + first_block_shift;
         const size_type last_full_block   = last_block - last_block_shift;
 
-        for ( size_type i = first_full_block; i <= last_full_block; ++i ) {
-            m_bits[ i ] = full_block_operation( m_bits[ i ] );
-        }
+        // Note that there are no full blocks if the first and the last
+        // blocks are adjacent and both partial.
+        Operation::full( std::next( m_bits.begin(), static_cast< block_difference_type >( first_full_block ) ), last_full_block + 1 - first_full_block );
 
         // Fill the first block from the 'first' bit index to the end
         if ( first_block_shift ) {
-            m_bits[ first_block ] = partial_block_operation( m_bits[ first_block ], first_bit_index, bits_per_block - 1 );
+            m_bits[ first_block ] = Operation::partial( m_bits[ first_block ], first_bit_index, bits_per_block - 1 );
         }
 
         // Fill the last block from the start to the 'last' bit index
         if ( last_block_shift ) {
-            m_bits[ last_block ] = partial_block_operation( m_bits[ last_block ], 0, last_bit_index );
+            m_bits[ last_block ] = Operation::partial( m_bits[ last_block ], 0, last_bit_index );
         }
     }
 
@@ -1926,11 +2136,35 @@ dynamic_bitset< Block, AllocatorOrContainer >::m_check_invariants() const
             return false;
         }
     }
-    if ( m_bits.size() > m_bits.capacity() || num_blocks() != calc_num_blocks( size() ) ) {
+    if ( num_blocks() != calc_num_blocks( size() ) ) {
         return false;
     }
 
     return true;
+}
+
+// Copy-assigns (if bits is an lvalue) or move-assigns (if it is an
+// rvalue) bits to m_bits. If that throws, the state of m_bits is
+// unspecified (some std::vector implementations free the old blocks
+// before allocating the new ones), so this makes the bitset empty, to
+// preserve the invariant. (This is a separate function, and not part
+// of the move assignment operator, because the rethrow would trigger
+// warnings in a noexcept function.)
+template< typename Block, typename AllocatorOrContainer >
+template< typename Buffer >
+BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
+dynamic_bitset< Block, AllocatorOrContainer >::m_assign_bits( Buffer && bits )
+{
+    BOOST_TRY
+    {
+        m_bits = std::forward< Buffer >( bits );
+    }
+    BOOST_CATCH( ... )
+    {
+        clear();
+        BOOST_RETHROW
+    }
+    BOOST_CATCH_END
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -2001,10 +2235,10 @@ dynamic_bitset< Block, AllocatorOrContainer >::set_block_bits(
     }
 }
 
-// Functions for operations on ranges
+// Operations for range_operation()
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 Block
-dynamic_bitset< Block, AllocatorOrContainer >::set_block_partial(
+dynamic_bitset< Block, AllocatorOrContainer >::set_operation::partial(
     Block     block,
     size_type first,
     size_type last ) noexcept
@@ -2013,15 +2247,17 @@ dynamic_bitset< Block, AllocatorOrContainer >::set_block_partial(
 }
 
 template< typename Block, typename AllocatorOrContainer >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 Block
-dynamic_bitset< Block, AllocatorOrContainer >::set_block_full( Block ) noexcept
+BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
+dynamic_bitset< Block, AllocatorOrContainer >::set_operation::full(
+    typename buffer_type::iterator first,
+    size_type                      count )
 {
-    return Block( -1 );
+    std::fill_n( first, count, Block( -1 ) );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 Block
-dynamic_bitset< Block, AllocatorOrContainer >::reset_block_partial(
+dynamic_bitset< Block, AllocatorOrContainer >::reset_operation::partial(
     Block     block,
     size_type first,
     size_type last ) noexcept
@@ -2030,15 +2266,17 @@ dynamic_bitset< Block, AllocatorOrContainer >::reset_block_partial(
 }
 
 template< typename Block, typename AllocatorOrContainer >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 Block
-dynamic_bitset< Block, AllocatorOrContainer >::reset_block_full( Block ) noexcept
+BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
+dynamic_bitset< Block, AllocatorOrContainer >::reset_operation::full(
+    typename buffer_type::iterator first,
+    size_type                      count )
 {
-    return 0;
+    std::fill_n( first, count, Block( 0 ) );
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 Block
-dynamic_bitset< Block, AllocatorOrContainer >::flip_block_partial(
+dynamic_bitset< Block, AllocatorOrContainer >::flip_operation::partial(
     Block     block,
     size_type first,
     size_type last ) noexcept
@@ -2047,21 +2285,36 @@ dynamic_bitset< Block, AllocatorOrContainer >::flip_block_partial(
 }
 
 template< typename Block, typename AllocatorOrContainer >
-BOOST_DYNAMIC_BITSET_CONSTEXPR20 Block
-dynamic_bitset< Block, AllocatorOrContainer >::flip_block_full( Block block ) noexcept
+BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
+dynamic_bitset< Block, AllocatorOrContainer >::flip_operation::full(
+    typename buffer_type::iterator first,
+    size_type                      count )
 {
-    return ~block;
+    // We don't write *( first + i ), because the container iterators
+    // are only required to be bidirectional. And we loop on a count,
+    // rather than on a pair of iterators, because MSVC vectorizes only
+    // the former.
+    for ( size_type i = 0; i < count; ++i, ++first ) {
+        *first = ~*first;
+    }
 }
 
 template< typename Block, typename AllocatorOrContainer >
 template< typename T >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 dynamic_bitset< Block, AllocatorOrContainer >::dispatch_init(
-    T             num_bits,
-    unsigned long value,
+    T num_bits,
+    T value,
     detail::dynamic_bitset_impl::value_to_type< true > )
 {
-    init_from_unsigned_long( static_cast< size_type >( num_bits ), value );
+    static_assert( ! std::is_floating_point< T >::value, "the constructor from a range of blocks doesn't take floating-point arguments" );
+    static_assert( std::is_convertible< T, unsigned long long >::value, "the constructor from a range of blocks doesn't take scoped enumerators" );
+
+    // Given the static_asserts, the second static_cast converts as an
+    // implicit conversion would. We use it to avoid further errors when
+    // one of the static_asserts fails, and warnings about narrowing or
+    // sign conversions (e.g. from a long long).
+    init_from_ullong( static_cast< size_type >( num_bits ), static_cast< unsigned long long >( value ) );
 }
 
 template< typename Block, typename AllocatorOrContainer >
@@ -2080,6 +2333,8 @@ template< typename BlockIter >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 dynamic_bitset< Block, AllocatorOrContainer >::init_from_block_range( BlockIter first, BlockIter last )
 {
+    static_assert( detail::dynamic_bitset_impl::is_block_value_type< typename std::iterator_traits< BlockIter >::value_type, Block >::value, "the value_type of a range of blocks must be implicitly convertible to Block, and can't be bool or a floating-point type" );
+
     BOOST_ASSERT( m_bits.size() == 0 );
     m_bits.insert( m_bits.end(), first, last );
     m_num_bits = m_bits.size() * bits_per_block;
@@ -2093,50 +2348,50 @@ dynamic_bitset< Block, AllocatorOrContainer >::init_from_string(
     std::size_t   string_length,
     std::size_t   pos,
     std::size_t   n,
-    size_type     num_bits )
+    size_type     num_bits,
+    CharT         zero,
+    CharT         one )
 {
     BOOST_ASSERT( pos <= string_length );
 
     const std::size_t rlen = (std::min)( n, string_length - pos );
     const size_type   sz   = ( num_bits != npos ? num_bits : rlen );
     m_bits.resize( calc_num_blocks( sz ) );
-    m_num_bits                      = sz;
+    m_num_bits          = sz;
 
-    const std::ctype< CharT > & fac = std::use_facet< std::ctype< CharT > >( std::locale() );
-    const CharT                 one = fac.widen( '1' );
-
-    const size_type             m   = num_bits < rlen ? num_bits : rlen;
+    const size_type m   = num_bits < rlen ? num_bits : rlen;
     for ( std::size_t i = 0; i < m; ++i ) {
         const CharT c = s[ ( pos + m - 1 ) - i ];
 
         if ( Traits::eq( c, one ) ) {
             set( i );
         } else {
-            BOOST_ASSERT( Traits::eq( c, fac.widen( '0' ) ) );
+            BOOST_ASSERT( Traits::eq( c, zero ) );
         }
     }
+    static_cast< void >( zero ); // used only in the assertion above
 }
 
 template< typename Block, typename AllocatorOrContainer >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
-dynamic_bitset< Block, AllocatorOrContainer >::init_from_unsigned_long(
-    size_type     num_bits,
-    unsigned long value )
+dynamic_bitset< Block, AllocatorOrContainer >::init_from_ullong(
+    size_type          num_bits,
+    unsigned long long value )
 {
     BOOST_ASSERT( m_bits.size() == 0 );
 
     m_bits.resize( calc_num_blocks( num_bits ) );
     m_num_bits = num_bits;
 
-    typedef unsigned long                                                                        num_type;
-    typedef boost::detail::dynamic_bitset_impl::shifter< num_type, bits_per_block, ulong_width > shifter;
+    typedef unsigned long long                                                                    num_type;
+    typedef boost::detail::dynamic_bitset_impl::shifter< num_type, bits_per_block, ullong_width > shifter;
 
     // if (num_bits == 0)
     //     return;
 
     // zero out all bits at pos >= num_bits, if any;
     // note that: num_bits == 0 implies value == 0
-    if ( num_bits < static_cast< size_type >( ulong_width ) ) {
+    if ( num_bits < static_cast< size_type >( ullong_width ) ) {
         const num_type mask = ( num_type( 1 ) << num_bits ) - 1;
         value &= mask;
     }
@@ -2153,7 +2408,7 @@ BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 dynamic_bitset< Block, AllocatorOrContainer >::m_append( BlockInputIterator first, BlockInputIterator last, std::input_iterator_tag )
 {
     for ( ; first != last; ++first ) {
-        append( *first );
+        append( static_cast< Block >( *first ) );
     }
 }
 
@@ -2162,25 +2417,28 @@ template< typename BlockInputIterator >
 BOOST_DYNAMIC_BITSET_CONSTEXPR20 void
 dynamic_bitset< Block, AllocatorOrContainer >::m_append( BlockInputIterator first, BlockInputIterator last, std::forward_iterator_tag )
 {
-    if ( first != last ) {
-        const int         r = count_extra_bits();
-        const std::size_t d = std::distance( first, last );
-        m_bits.reserve( num_blocks() + d );
+    // We don't reserve() the exact number of blocks needed: that would
+    // make repeated appends quadratic, whereas resize() grows the buffer
+    // geometrically on the common implementations. And reserve() isn't
+    // required of a container.
+    const size_type d = static_cast< size_type >( std::distance( first, last ) );
+    size_type       i = num_blocks();
+    m_bits.resize( i + d );
+
+    const int r = count_extra_bits();
+    for ( ; first != last; ++first, ++i ) {
+        // Convert before shifting. (Shifting *first itself, when first
+        // is a pointer, also makes MSVC 19.44 crash with an internal
+        // compiler error in constant evaluation.)
+        const Block value = static_cast< Block >( *first );
         if ( r == 0 ) {
-            do {
-                m_bits.push_back( *first ); // could use vector<>::insert()
-                ++first;
-            } while ( first != last );
+            m_bits[ i ] = value;
         } else {
-            m_highest_block() |= ( *first << r );
-            do {
-                Block b = *first >> ( bits_per_block - r );
-                ++first;
-                m_bits.push_back( b | ( first == last ? 0 : *first << r ) );
-            } while ( first != last );
+            m_bits[ i - 1 ] |= static_cast< Block >( value << r );
+            m_bits[ i ] = static_cast< Block >( value >> ( bits_per_block - r ) );
         }
-        m_num_bits += bits_per_block * d;
     }
+    m_num_bits += bits_per_block * d;
 }
 
 // bit appender

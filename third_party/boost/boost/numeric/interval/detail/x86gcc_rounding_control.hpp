@@ -28,8 +28,10 @@ struct x86_rounding
 {
   typedef unsigned short rounding_mode;
 
+  // The "memory" clobber keeps GCC from moving x87 arithmetic across the
+  // change of rounding mode (issue #41).
   static void set_rounding_mode(const rounding_mode& mode)
-  { __asm__ __volatile__ ("fldcw %0" : : "m"(mode)); }
+  { __asm__ __volatile__ ("fldcw %0" : : "m"(mode) : "memory"); }
 
   static void get_rounding_mode(rounding_mode& mode)
   { __asm__ __volatile__ ("fnstcw %0" : "=m"(mode)); }
@@ -38,7 +40,7 @@ struct x86_rounding
   static T to_int(T r)
   {
     T r_;
-    __asm__ ("frndint" : "=&t"(r_) : "0"(r));
+    __asm__ __volatile__ ("frndint" : "=&t"(r_) : "0"(r));
     return r_;
   }
 };

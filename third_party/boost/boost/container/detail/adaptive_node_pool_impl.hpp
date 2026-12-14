@@ -34,6 +34,7 @@
 #include <boost/container/detail/mpl.hpp>
 #include <boost/move/detail/to_raw_pointer.hpp>
 #include <boost/move/detail/force_ptr.hpp>
+#include <boost/move/adl_move_swap.hpp>
 #include <boost/container/detail/type_traits.hpp>
 #include <boost/container/detail/node_pool_impl.hpp>
 
@@ -422,9 +423,15 @@ inline void candidate_power_of_2_rt ( std::size_t initial_alignment
 // private_adaptive_node_pool_impl_common
 //
 /////////////////////////////////////////////
+//The segment manager holder is the first base, where the segment manager
+//pointer was the first data member, so that the layout does not change for
+//Interprocess, which places the pools in shared memory.
 template< class SegmentManagerBase, unsigned int Flags>
 class private_adaptive_node_pool_impl_common
+   : private segment_manager_holder<SegmentManagerBase>
 {
+   typedef segment_manager_holder<SegmentManagerBase>       segment_manager_holder_t;
+
    public:
    //!Segment manager typedef
    typedef SegmentManagerBase                                        segment_manager_base_type;
@@ -440,9 +447,6 @@ class private_adaptive_node_pool_impl_common
    typedef typename SegmentManagerBase::void_pointer void_pointer;
    BOOST_STATIC_CONSTEXPR typename SegmentManagerBase::
       size_type PayloadPerAllocation = SegmentManagerBase::PayloadPerAllocation;
-
-   typedef typename boost::intrusive::pointer_traits
-      <void_pointer>::template rebind_pointer<segment_manager_base_type>::type   segment_mngr_base_ptr_t;
 
    protected:
    typedef adaptive_pool_types
@@ -478,7 +482,6 @@ class private_adaptive_node_pool_impl_common
       BOOST_STATIC_CONSTEXPR size_type value = ((sizeof(hdr_offset_holder) - 1)/RealNodeAlign + 1)*RealNodeAlign;
    };
 
-   segment_mngr_base_ptr_t             mp_segment_mngr_base;   //Segment manager
    block_container_t                   m_block_container;      //Intrusive block list
    size_type                           m_totally_free_blocks;  //Free blocks
 
@@ -638,7 +641,7 @@ class private_adaptive_node_pool_impl_common
          BOOST_ASSERT((m_totally_free_blocks - max_free_blocks) == chain.size());
          m_totally_free_blocks = max_free_blocks;
       }
-      this->mp_segment_mngr_base->deallocate_many(chain);
+      this->segment_manager_deallocate_many(chain);
       this->priv_invariants(real_num_node, num_subblocks, real_block_alignment);
    }
 
@@ -679,7 +682,7 @@ class private_adaptive_node_pool_impl_common
          //We allocate a new NodeBlock and put it the last
          //element of the tree
          char *mem_address = static_cast<char*>
-            (mp_segment_mngr_base->allocate_aligned(real_block_size, real_block_alignment));
+            (this->segment_manager_allocate_aligned(real_block_size, real_block_alignment));
          if(!mem_address){
             //In case of error, free memory deallocating all nodes (the new ones allocated
             //in this function plus previously stored nodes in chain).
@@ -721,7 +724,7 @@ class private_adaptive_node_pool_impl_common
          //We allocate a new NodeBlock and put it the last
          //element of the tree
          char *mem_address = static_cast<char*>
-            (mp_segment_mngr_base->allocate_aligned(real_block_size, real_block_alignment));
+            (this->segment_manager_allocate_aligned(real_block_size, real_block_alignment));
          if(!mem_address){
             //In case of error, free memory deallocating all nodes (the new ones allocated
             //in this function plus previously stored nodes in chain).
@@ -812,14 +815,14 @@ class private_adaptive_node_pool_impl_common
                free_nodes_iterator it_end = it_bend; ++it_end;
                free_nodes_iterator it_beg = it_bbeg; ++it_beg;
                free_nodes.erase_after(it_bbeg, it_end, num_elems);
-               chain.incorporate_after(chain.last(), &*it_beg, &*it_bend, num_elems);
+               chain.incorporate_after(chain.last(), *it_beg, *it_bend, num_elems);
                //chain.splice_after(chain.last(), free_nodes, it_bbeg, it_bend, num_elems);
                BOOST_ASSERT(!free_nodes.empty());
             }
             else{
                const free_nodes_iterator it_beg(free_nodes.begin()), it_bend(free_nodes.last());
                free_nodes.clear();
-               chain.incorporate_after(chain.last(), &*it_beg, &*it_bend, num_elems);
+               chain.incorporate_after(chain.last(), *it_beg, *it_bend, num_elems);
                block_container_traits_t::erase_first(m_block_container);
             }
             i += num_elems;
@@ -885,7 +888,7 @@ class private_adaptive_node_pool_impl_common
                if(prev_block_info){ //Make sure we skip the initial "dummy" cache
                   free_nodes_iterator it(itbb); ++it;
                   nodes.erase_after(itbb, itf, splice_node_count);
-                  prev_block_info->free_nodes.incorporate_after(prev_block_info->free_nodes.last(), &*it, &*itbf, splice_node_count);
+                  prev_block_info->free_nodes.incorporate_after(prev_block_info->free_nodes.last(), *it, *itbf, splice_node_count);
                   this->priv_reinsert_block(*prev_block_info, prev_block_was_empty, real_num_node);
                   splice_node_count = 0;
                }
@@ -902,7 +905,7 @@ class private_adaptive_node_pool_impl_common
          const free_nodes_iterator itfirst(nodes.begin()), itlast(nodes.last());
          const size_type splice_node_count = nodes.size();
          nodes.clear();
-         prev_block_info->free_nodes.incorporate_after(prev_block_info->free_nodes.last(), &*itfirst, &*itlast, splice_node_count);
+         prev_block_info->free_nodes.incorporate_after(prev_block_info->free_nodes.last(), *itfirst, *itlast, splice_node_count);
          this->priv_reinsert_block(*prev_block_info, prev_block_was_empty, real_num_node);
          this->priv_deallocate_free_blocks(max_free_blocks, real_num_node, num_subblocks, real_block_alignment);
       }
@@ -963,7 +966,7 @@ class private_adaptive_node_pool_impl_common
       this->priv_invariants(real_num_node, num_subblocks, real_block_alignment);
       multiallocation_chain chain;
       m_block_container.clear_and_dispose(block_destroyer(this, chain, num_subblocks, real_block_alignment, real_num_node));
-      this->mp_segment_mngr_base->deallocate_many(chain);
+      this->segment_manager_deallocate_many(chain);
       m_totally_free_blocks = 0;
       this->priv_invariants(real_num_node, num_subblocks, real_block_alignment);
    }
@@ -971,7 +974,7 @@ class private_adaptive_node_pool_impl_common
    public:
    private_adaptive_node_pool_impl_common(segment_manager_base_type *segment_mngr_base)
       //General purpose allocator
-   :  mp_segment_mngr_base(segment_mngr_base)
+   :  segment_manager_holder_t(segment_mngr_base)
    ,  m_block_container()
    ,  m_totally_free_blocks(0)
    {}
@@ -989,14 +992,13 @@ class private_adaptive_node_pool_impl_common
 
    void swap(private_adaptive_node_pool_impl_common &other)
    {
-      std::swap(mp_segment_mngr_base, other.mp_segment_mngr_base);
-      std::swap(m_totally_free_blocks, other.m_totally_free_blocks);
+      this->swap_segment_manager(other);
+      ::boost::adl_move_swap(m_totally_free_blocks, other.m_totally_free_blocks);
       m_block_container.swap(other.m_block_container);
    }
 
    //!Returns the segment manager. Never throws
-   segment_manager_base_type* get_segment_manager_base()const
-   {  return boost::movelib::to_raw_pointer(mp_segment_mngr_base);  }
+   using segment_manager_holder_t::get_segment_manager_base;
 };
 
 template< class SizeType
@@ -1010,7 +1012,8 @@ template< class SizeType
         , bool AlignOnly>
 struct calculate_alignment_ct
 {
-   BOOST_STATIC_CONSTEXPR std::size_t initial_alignment     = upper_power_of_2_ct<SizeType, HdrSize + RealNodeSize*NodesPerBlock>::value;
+   //The block holds the allocation payload, the header and NodesPerBlock nodes
+   BOOST_STATIC_CONSTEXPR std::size_t initial_alignment     = upper_power_of_2_ct<SizeType, HdrSize + PayloadPerAllocation + RealNodeSize*NodesPerBlock>::value;
    BOOST_STATIC_CONSTEXPR std::size_t alignment     = NodeAlign > initial_alignment ? NodeAlign : initial_alignment;
    BOOST_STATIC_CONSTEXPR std::size_t num_subblocks = 0;
    BOOST_STATIC_CONSTEXPR std::size_t real_num_node = (alignment - PayloadPerAllocation - HdrSize)/RealNodeSize;
@@ -1297,7 +1300,8 @@ class private_adaptive_node_pool_impl_rt
 
       const size_type hdr_size = get_hdr_size(node_align);
       if(AlignOnly){
-         this->data_t::set_real_block_alignment(upper_power_of_2(hdr_size + this->get_real_node_size() * nodes_per_block));
+         //The block holds the allocation payload, the header and nodes_per_block nodes
+         this->data_t::set_real_block_alignment(upper_power_of_2(hdr_size + PayloadPerAllocation + this->get_real_node_size() * nodes_per_block));
          this->data_t::set_real_num_node((this->get_real_block_alignment() - PayloadPerAllocation - hdr_size)/this->get_real_node_size());
       }
       else{

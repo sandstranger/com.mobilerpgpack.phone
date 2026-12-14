@@ -45,7 +45,7 @@ struct treap_node_extra_checker
 
    typedef typename base_checker_t::return_type    return_type;
 
-   treap_node_extra_checker(const NodePtrPrioCompare& prio_comp, ExtraChecker extra_checker)
+   BOOST_INTRUSIVE_FORCEINLINE treap_node_extra_checker(const NodePtrPrioCompare& prio_comp, ExtraChecker extra_checker)
       : base_checker_t(extra_checker), prio_comp_(prio_comp)
    {}
 
@@ -120,12 +120,17 @@ class treap_algorithms
 
    typedef bstree_algorithms<NodeTraits>  bstree_algo;
 
+   //Not supported: they build a new shape for the tree without restoring the heap order
+   //of the priorities
+   using bstree_algo::rebalance;
+   using bstree_algo::rebalance_subtree;
+
    class rerotate_on_destroy
    {
       rerotate_on_destroy& operator=(const rerotate_on_destroy&);
 
       public:
-      rerotate_on_destroy(node_ptr header, node_ptr p, std::size_t &n)
+      BOOST_INTRUSIVE_FORCEINLINE rerotate_on_destroy(node_ptr header, node_ptr p, std::size_t &n)
          :  header_(header), p_(p), n_(n), remove_it_(true)
       {}
 
@@ -136,7 +141,7 @@ class treap_algorithms
          }
       }
 
-      void release()
+      BOOST_INTRUSIVE_FORCEINLINE void release()
       {  remove_it_ = false;  }
 
       const node_ptr header_;
@@ -172,7 +177,7 @@ class treap_algorithms
       /// @endcond
    {
       /// @cond
-      inline insert_commit_data()
+      BOOST_INTRUSIVE_FORCEINLINE insert_commit_data()
          : bstree_algo::insert_commit_data(), rotations()
       {}
 
@@ -207,15 +212,21 @@ class treap_algorithms
    static void replace_node(node_ptr node_to_be_replaced, node_ptr header, node_ptr new_node) BOOST_NOEXCEPT;
    #endif   //#ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
-   //! @copydoc ::boost::intrusive::bstree_algorithms::unlink(node_ptr)
+   //! <b>Requires</b>: 'n' is a tree node but not the header.
+   //!   NodePtrPriorityCompare is a priority function object that induces a strict weak
+   //!   ordering compatible with the one used to create the
+   //!   the tree. NodePtrPriorityCompare compares two node_ptrs.
+   //!
+   //! <b>Effects</b>: Unlinks the node and rotates the tree according to "pcomp".
+   //!
+   //! <b>Complexity</b>: Average complexity is constant time.
+   //!
+   //! <b>Throws</b>: If "pcomp" throws.
    template<class NodePtrPriorityCompare>
    static void unlink(node_ptr n, NodePtrPriorityCompare pcomp)
    {
-      node_ptr x = NodeTraits::get_parent(n);
-      if(x){
-         while(!bstree_algo::is_header(x))
-            x = NodeTraits::get_parent(x);
-         erase(x, n, pcomp);
+      if(NodeTraits::get_parent(n)){
+         erase(bstree_algo::get_header(n), n, pcomp);
       }
    }
 
@@ -242,7 +253,20 @@ class treap_algorithms
    static void init_header(node_ptr header) BOOST_NOEXCEPT;
    #endif   //#ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
-   //! @copydoc ::boost::intrusive::bstree_algorithms::erase(node_ptr,node_ptr)
+   //! <b>Requires</b>: header must be the header of a tree, z a node
+   //!    of that tree and z != header.
+   //!   NodePtrPriorityCompare is a priority function object that induces a strict weak
+   //!   ordering compatible with the one used to create the
+   //!   the tree. NodePtrPriorityCompare compares two node_ptrs.
+   //!
+   //! <b>Effects</b>: Erases node "z" from the tree with header "header"
+   //!   and rotates the tree according to "pcomp".
+   //!
+   //! <b>Returns</b>: z.
+   //!
+   //! <b>Complexity</b>: Average complexity is constant time.
+   //!
+   //! <b>Throws</b>: If "pcomp" throws.
    template<class NodePtrPriorityCompare>
    static node_ptr erase(node_ptr header, node_ptr z, NodePtrPriorityCompare pcomp)
    {
@@ -332,7 +356,7 @@ class treap_algorithms
    //! <b>Complexity</b>: Average complexity for insert element is at
    //!   most logarithmic.
    //!
-   //! <b>Throws</b>: If "comp" throws.
+   //! <b>Throws</b>: If "comp" throw or "pcomp" throw.
    template<class NodePtrCompare, class NodePtrPriorityCompare>
    static node_ptr insert_equal_lower_bound
       (node_ptr h, node_ptr new_node, NodePtrCompare comp, NodePtrPriorityCompare pcomp)
@@ -467,7 +491,7 @@ class treap_algorithms
    //!
    //! <b>Complexity</b>: Average complexity is at most logarithmic.
    //!
-   //! <b>Throws</b>: If "comp" throws.
+   //! <b>Throws</b>: If "comp" throw or "pcomp" throw.
    //!
    //! <b>Notes</b>: This function is used to improve performance when constructing
    //!   a node is expensive and the user does not want to have two equivalent nodes
@@ -520,7 +544,7 @@ class treap_algorithms
    //! <b>Complexity</b>: Average complexity is at most logarithmic, but it is
    //!   amortized constant time if new_node should be inserted immediately before "hint".
    //!
-   //! <b>Throws</b>: If "comp" throws.
+   //! <b>Throws</b>: If "comp" throw or "pcomp" throw.
    //!
    //! <b>Notes</b>: This function is used to improve performance when constructing
    //!   a node is expensive and the user does not want to have two equivalent nodes
@@ -574,7 +598,18 @@ class treap_algorithms
       rotate_up_n(header, new_node, commit_data.rotations);
    }
 
-   //! @copydoc ::boost::intrusive::bstree_algorithms::transfer_unique
+   //! <b>Requires</b>: header1 and header2 must be the headers of trees tree1 and tree2
+   //!   respectively, z a non-header node of tree2. NodePtrCompare is the comparison
+   //!   function of tree1. PrioNodePtrPrioCompare is the priority function of both trees.
+   //!
+   //! <b>Effects</b>: Transfers node "z" from tree2 to tree1 if tree1 does not contain
+   //!   a node that is equivalent to z. Rotates both trees according to "pcomp".
+   //!
+   //! <b>Returns</b>: True if the node was trasferred, false otherwise.
+   //!
+   //! <b>Complexity</b>: Logarithmic.
+   //!
+   //! <b>Throws</b>: If "comp" throw or "pcomp" throw. Strong guarantee.
    template<class NodePtrCompare, class PrioNodePtrPrioCompare>
    static bool transfer_unique
       (node_ptr header1, NodePtrCompare comp, PrioNodePtrPrioCompare pcomp, node_ptr header2, node_ptr z)
@@ -588,7 +623,16 @@ class treap_algorithms
       return transferable;
    }
 
-   //! @copydoc ::boost::intrusive::bstree_algorithms::transfer_equal
+   //! <b>Requires</b>: header1 and header2 must be the headers of trees tree1 and tree2
+   //!   respectively, z a non-header node of tree2. NodePtrCompare is the comparison
+   //!   function of tree1. PrioNodePtrPrioCompare is the priority function of both trees.
+   //!
+   //! <b>Effects</b>: Transfers node "z" from tree2 to tree1.
+   //!   Rotates both trees according to "pcomp".
+   //!
+   //! <b>Complexity</b>: Logarithmic.
+   //!
+   //! <b>Throws</b>: If "comp" throw or "pcomp" throw. Strong guarantee.
    template<class NodePtrCompare, class PrioNodePtrPrioCompare>
    static void transfer_equal
       (node_ptr header1, NodePtrCompare comp, PrioNodePtrPrioCompare pcomp, node_ptr header2, node_ptr z)
@@ -619,9 +663,11 @@ class treap_algorithms
 
       node_ptr z_left  = NodeTraits::get_left(z);
       node_ptr z_right = NodeTraits::get_right(z);
-      while(z_left || z_right){
+      //Stop when z has at most one child: bstree_algo::erase will splice that child
+      //into z's place, which preserves the heap property.
+      while(z_left && z_right){
          const node_ptr z_parent(NodeTraits::get_parent(z));
-         if(!z_right || (z_left && pcomp(z_left, z_right))){
+         if(pcomp(z_left, z_right)){
             bstree_algo::rotate_right(z, z_left, z_parent, header);
          }
          else{
@@ -658,23 +704,6 @@ class treap_algorithms
          upnode = NodeTraits::get_parent(upnode);
       }
       num_rotations = n;
-   }
-
-   template<class NodePtrPriorityCompare>
-   static bool check_invariant(const_node_ptr header, NodePtrPriorityCompare pcomp)
-   {
-      node_ptr beg = begin_node(header);
-      node_ptr end = end_node(header);
-
-      while(beg != end){
-         node_ptr p = NodeTraits::get_parent(beg);
-         if(p != header){
-            if(pcomp(beg, p))
-               return false;
-         }
-         beg = next_node(beg);
-      }
-      return true;
    }
 
    /// @endcond

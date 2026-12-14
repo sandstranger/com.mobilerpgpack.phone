@@ -125,7 +125,7 @@ struct Format_Type
 //        return SAMPLEFORMAT_INT;
 //    }
 //
-//    else if( is_floating_point< Channel >::value )
+//    else if( std::is_floating_point< Channel >::value )
 //    {
 //        return SAMPLEFORMAT_IEEEFP;
 //    }

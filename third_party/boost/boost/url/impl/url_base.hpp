@@ -183,7 +183,13 @@ remove_scheme()
     if(sn == 0)
         return *this;
     auto const po = impl_.offset(id_path);
-    auto fseg = first_segment();
+    // The first segment as written, not as
+    // first_segment() returns it: a "./" prefix
+    // already keeps a colon in the next segment
+    // from looking like a scheme, and the colon
+    // encoding below starts at the path
+    core::string_view fseg = impl_.get(id_path);
+    fseg = fseg.substr(0, fseg.find('/'));
     bool const encode_colon =
         !has_authority() &&
         impl_.nseg_ > 0 &&
@@ -313,8 +319,11 @@ set_encoded_authority(
         dest[n - 1] = '/';
     impl_.apply_authority(a.u_);
     if(need_slash)
+    {
         impl_.adjust_right(
                 id_query, id_end, 1);
+        ++impl_.decoded_[id_path];
+    }
     return *this;
 }
 
@@ -340,12 +349,17 @@ remove_authority()
         impl_.split(id_pass, 0);
         impl_.split(id_host, 0);
         impl_.split(id_port, 0);
+        impl_.decoded_[id_path] += 2;
     }
     else
     {
         resize_impl(
             id_user, id_path, 0, op);
     }
+    impl_.decoded_[id_user] = 0;
+    impl_.decoded_[id_pass] = 0;
+    impl_.decoded_[id_host] = 0;
+    impl_.decoded_[id_port] = 0;
     impl_.host_type_ =
         urls::host_type::none;
     return *this;
@@ -2329,21 +2343,18 @@ normalize_path()
     // Step 6: Update path parameters
     //
     {
+        // The segment count is adjusted for the
+        // "/." or "./" shield prefix, which is
+        // not a segment of its own.
         p = encoded_path();
-        if (p == "/")
+        std::size_t nseg = 0;
+        if (!p.empty())
         {
-            impl_.nseg_ = 0;
+            nseg = std::count(
+                p.begin() + 1, p.end(), '/') + 1;
         }
-        else if (!p.empty())
-        {
-            impl_.nseg_ = detail::to_size_type(
-                std::count(
-                    p.begin() + 1, p.end(), '/') + 1);
-        }
-        else
-        {
-            impl_.nseg_ = 0;
-        }
+        impl_.nseg_ = detail::to_size_type(
+            detail::path_segments(p, nseg));
         impl_.decoded_[id_path] =
             detail::to_size_type(detail::decode_bytes_unsafe(
                 impl_.get(id_path)));
@@ -2574,6 +2585,7 @@ set_scheme_impl(
         impl_.set_size(
             id_path,
             impl_.len(id_path) - 2);
+        impl_.decoded_[id_path] -= 2;
         s_[size()] = '\0';
     }
 
@@ -2617,6 +2629,7 @@ set_user_impl(
         impl_.split(id_host, 0);
         impl_.split(id_port, 0);
         dest[3 + n] = '/';
+        ++impl_.decoded_[id_path];
     }
     check_invariants();
     return dest + 2;
@@ -2659,6 +2672,7 @@ set_password_impl(
         impl_.split(id_host, 0);
         impl_.split(id_port, 0);
         dest[4 + n] = '/';
+        ++impl_.decoded_[id_path];
     }
     check_invariants();
     return dest + 3;
@@ -2688,6 +2702,7 @@ set_userinfo_impl(
         impl_.split(id_host, 0);
         impl_.split(id_port, 0);
         dest[3 + n] = '/';
+        ++impl_.decoded_[id_path];
     }
     check_invariants();
     return dest + 2;

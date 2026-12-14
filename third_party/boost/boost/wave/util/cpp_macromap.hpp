@@ -742,6 +742,12 @@ macromap<ContextT>::expand_tokensequence_worker(
         {
         // try to replace this identifier as a macro
             if (expand_operator_defined && (*first).get_value() == "defined") {
+                if (T_EOI == impl::next_token<unput_queue_iterator<IteratorT, token_type, ContainerT>>::peek(first, last)) {
+                    // no further tokens are available - likely because someone defined an object-like macro that expands to "defined"
+                    // do what expand_macro would do in this situation:
+                    act_token = *first++;
+                    return act_token;
+                }
             // resolve operator defined()
                 return resolve_defined(first, last, pending);
             }
@@ -749,6 +755,11 @@ macromap<ContextT>::expand_tokensequence_worker(
             else if (boost::wave::need_has_include(ctx.get_language()) &&
                      expand_operator_has_include &&
                      (*first).get_value() == "__has_include") {
+                if (T_LEFTPAREN != impl::next_token<unput_queue_iterator<IteratorT, token_type, ContainerT>>::peek(first, last)) {
+                    // may be an object-like macro that expands to "__has_include"
+                    act_token = *first++;
+                    return act_token;
+                }
                 // resolve operator __has_include()
                 return resolve_has_include(first, last, pending);
             }
@@ -1264,8 +1275,10 @@ macromap<ContextT>::expand_replacement_list(
             {
 #if BOOST_WAVE_SUPPORT_CPP2A != 0
                 if (i >= arguments.size()) {
-                    // no argument supplied; do nothing (only c20 should reach here)
-                    BOOST_ASSERT(boost::wave::need_cpp2a(ctx.get_language()));
+                    // no argument supplied; only C++20 and later should reach here
+                    BOOST_ASSERT(boost::wave::need_cpp2a(ctx.get_language()) ||
+                        boost::wave::need_cpp2b(ctx.get_language()) ||
+                        boost::wave::need_cpp26(ctx.get_language()));
                     position_type last_valid(arguments.back().back().get_position());
                     // insert a empty string
                     expanded.push_back(token_type(T_STRINGLIT, "\"\"", last_valid));
@@ -1273,7 +1286,7 @@ macromap<ContextT>::expand_replacement_list(
                 else
 #endif
                 {
-                    // shouldn't be oob (w.o. cpp20)
+                    // shouldn't be oob without C++20 or later
                     BOOST_ASSERT(i < arguments.size() && !arguments[i].empty());
                     // safe a copy of the first tokens position (not a reference!)
                     position_type pos((*arguments[i].begin()).get_position());
@@ -1311,7 +1324,9 @@ macromap<ContextT>::expand_replacement_list(
                         impl::replace_ellipsis(arguments, i, expanded, pos);
                     }
 #if BOOST_WAVE_SUPPORT_CPP2A != 0
-                    else if (boost::wave::need_cpp2a(ctx.get_language())) {
+                    else if (boost::wave::need_cpp2a(ctx.get_language()) ||
+                        boost::wave::need_cpp2b(ctx.get_language()) ||
+                        boost::wave::need_cpp26(ctx.get_language())) {
                         BOOST_ASSERT(i == arguments.size());
                         // no argument supplied; insert placemarker
                         expanded.push_back(
@@ -1498,7 +1513,9 @@ macromap<ContextT>::expand_macro(ContainerT &expanded,
 
             std::size_t parm_count_required = macro_def.macroparameters.size();
 #if BOOST_WAVE_SUPPORT_CPP2A
-            if (boost::wave::need_cpp2a(ctx.get_language())) {
+            if (boost::wave::need_cpp2a(ctx.get_language()) ||
+                boost::wave::need_cpp2b(ctx.get_language()) ||
+                boost::wave::need_cpp26(ctx.get_language())) {
                 // Starting with C++20, variable arguments may be left out
                 // entirely, so reduce the mandatory argument count by one
                 // if the last parameter is ellipsis:
@@ -2212,11 +2229,55 @@ macromap<ContextT>::init_predefined_macros(char const *fname,
         }
         else
 #endif
+#if BOOST_WAVE_SUPPORT_CPP14 != 0
+        if (boost::wave::need_cpp14(ctx.get_language())) {
+            // define C++14 specifics
+            for (int i = 0; 0 != predef.static_data_cpp14(i).name; ++i) {
+                predefined_macros::static_macros const& m = predef.static_data_cpp14(i);
+                predefine_macro(current_scope, m.name,
+                    token_type(m.token_id, m.value, pos));
+            }
+        }
+        else
+#endif
+#if BOOST_WAVE_SUPPORT_CPP1Z != 0
+        if (boost::wave::need_cpp1z(ctx.get_language())) {
+            // define C++17 specifics
+            for (int i = 0; 0 != predef.static_data_cpp1z(i).name; ++i) {
+            predefined_macros::static_macros const& m = predef.static_data_cpp1z(i);
+            predefine_macro(current_scope, m.name,
+                token_type(m.token_id, m.value, pos));
+            }
+        }
+        else
+#endif
 #if BOOST_WAVE_SUPPORT_CPP2A != 0
             if (boost::wave::need_cpp2a(ctx.get_language())) {
             // define C++20 specifics
             for (int i = 0; 0 != predef.static_data_cpp2a(i).name; ++i) {
                 predefined_macros::static_macros const& m = predef.static_data_cpp2a(i);
+                predefine_macro(current_scope, m.name,
+                    token_type(m.token_id, m.value, pos));
+            }
+        }
+        else
+#endif
+#if BOOST_WAVE_SUPPORT_CPP2B != 0
+        if (boost::wave::need_cpp2b(ctx.get_language())) {
+            // define C++23 specifics
+            for (int i = 0; 0 != predef.static_data_cpp2b(i).name; ++i) {
+            predefined_macros::static_macros const& m = predef.static_data_cpp2b(i);
+            predefine_macro(current_scope, m.name,
+                token_type(m.token_id, m.value, pos));
+            }
+        }
+        else
+#endif
+#if BOOST_WAVE_SUPPORT_CPP26 != 0
+        if (boost::wave::need_cpp26(ctx.get_language())) {
+            // define C++26 specifics
+            for (int i = 0; 0 != predef.static_data_cpp26(i).name; ++i) {
+                predefined_macros::static_macros const& m = predef.static_data_cpp26(i);
                 predefine_macro(current_scope, m.name,
                     token_type(m.token_id, m.value, pos));
             }

@@ -41,6 +41,10 @@ class treap_multiset_impl;
 //! \c base_hook<>/member_hook<>/value_traits<>,
 //! \c constant_time_size<>, \c size_type<>,
 //! \c compare<>, \c priority<> and \c priority_of_value<>
+//!
+//! The hooks can't use the \c auto_unlink link mode: an auto-unlink hook unlinks the
+//! node without the priority comparison, so the heap order of the priorities would
+//! be broken.
 #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
 template<class T, class ...Options>
 #else
@@ -60,36 +64,36 @@ class treap_set_impl
    /// @endcond
 
    public:
-   typedef typename implementation_defined::value_type               value_type;
-   typedef typename implementation_defined::value_traits             value_traits;
-   typedef typename implementation_defined::key_type                 key_type;
-   typedef typename implementation_defined::key_of_value             key_of_value;
-   typedef typename implementation_defined::pointer                  pointer;
-   typedef typename implementation_defined::const_pointer            const_pointer;
-   typedef typename implementation_defined::reference                reference;
-   typedef typename implementation_defined::const_reference          const_reference;
-   typedef typename implementation_defined::difference_type          difference_type;
-   typedef typename implementation_defined::size_type                size_type;
-   typedef typename implementation_defined::value_compare            value_compare;
-   typedef typename implementation_defined::key_compare              key_compare;
-   typedef typename implementation_defined::priority_type            priority_type;
-   typedef typename implementation_defined::priority_compare         priority_compare;
-   typedef typename implementation_defined::iterator                 iterator;
-   typedef typename implementation_defined::const_iterator           const_iterator;
-   typedef typename implementation_defined::reverse_iterator         reverse_iterator;
-   typedef typename implementation_defined::const_reverse_iterator   const_reverse_iterator;
-   typedef typename implementation_defined::insert_commit_data       insert_commit_data;
-   typedef typename implementation_defined::node_traits              node_traits;
-   typedef typename implementation_defined::node                     node;
-   typedef typename implementation_defined::node_ptr                 node_ptr;
-   typedef typename implementation_defined::const_node_ptr           const_node_ptr;
-   typedef typename implementation_defined::node_algorithms          node_algorithms;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_type)               value_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_traits)             value_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_type)                 key_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_of_value)             key_of_value;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::pointer)                  pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_pointer)            const_pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reference)                reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reference)          const_reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::difference_type)          difference_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::size_type)                size_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_compare)            value_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_compare)              key_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::priority_type)            priority_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::priority_compare)         priority_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::iterator)                 iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_iterator)           const_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reverse_iterator)         reverse_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reverse_iterator)   const_reverse_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::insert_commit_data)       insert_commit_data;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_traits)              node_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node)                     node;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_ptr)                 node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_node_ptr)           const_node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_algorithms)          node_algorithms;
 
    static const bool constant_time_size = implementation_defined::constant_time_size;
 
    public:
    //! @copydoc ::boost::intrusive::treap::treap()
-   treap_set_impl()
+   BOOST_INTRUSIVE_FORCEINLINE treap_set_impl()
       :  tree_type()
    {}
 
@@ -109,16 +113,27 @@ class treap_set_impl
       : tree_type(true, b, e, cmp, pcmp, v_traits)
    {}
 
-   //! <b>Effects</b>: to-do
-   //!
-   treap_set_impl(BOOST_RV_REF(treap_set_impl) x)
+   //! @copydoc ::boost::intrusive::treap::treap(treap &&)
+   BOOST_INTRUSIVE_FORCEINLINE treap_set_impl(BOOST_RV_REF(treap_set_impl) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_constructible<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<value_traits>::value &&
+                        ::boost::move_detail::is_nothrow_copy_constructible<priority_compare>::value)
       :  tree_type(BOOST_MOVE_BASE(tree_type, x))
    {}
 
-   //! <b>Effects</b>: to-do
-   //!
-   treap_set_impl& operator=(BOOST_RV_REF(treap_set_impl) x)
+   //! @copydoc ::boost::intrusive::treap::operator=(treap &&)
+   BOOST_INTRUSIVE_FORCEINLINE treap_set_impl& operator=(BOOST_RV_REF(treap_set_impl) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value &&
+                        ::boost::move_detail::is_nothrow_copy_assignable<priority_compare>::value)
+   #endif
    {  return static_cast<treap_set_impl&>(tree_type::operator=(BOOST_MOVE_BASE(tree_type, x)));  }
+
+   //! @copydoc ::boost::intrusive::treap::swap
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(treap_set_impl &x, treap_set_impl &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
    //! @copydoc ::boost::intrusive::treap::~treap()
@@ -208,7 +223,7 @@ class treap_set_impl
 
    //! @copydoc ::boost::intrusive::treap::clone_from(treap&&,Cloner,Disposer)
    template <class Cloner, class Disposer>
-   void clone_from(BOOST_RV_REF(treap_set_impl) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(treap_set_impl) src, Cloner cloner, Disposer disposer)
    {  tree_type::clone_from(BOOST_MOVE_BASE(tree_type, src), cloner, disposer);  }
 
    #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
@@ -236,30 +251,30 @@ class treap_set_impl
    #endif   //#ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
    //! @copydoc ::boost::intrusive::treap::insert_unique(reference)
-   std::pair<iterator, bool> insert(reference value)
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator, bool> insert(reference value)
    {  return tree_type::insert_unique(value);  }
 
    //! @copydoc ::boost::intrusive::treap::insert_unique(const_iterator,reference)
-   iterator insert(const_iterator hint, reference value)
+   BOOST_INTRUSIVE_FORCEINLINE iterator insert(const_iterator hint, reference value)
    {  return tree_type::insert_unique(hint, value);  }
 
    //! @copydoc ::boost::intrusive::treap::insert_unique_check(const key_type&,const priority_type &,insert_commit_data&)
-   std::pair<iterator, bool> insert_check( const key_type &key, const priority_type &prio, insert_commit_data &commit_data)
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator, bool> insert_check( const key_type &key, const priority_type &prio, insert_commit_data &commit_data)
    {  return tree_type::insert_unique_check(key, prio, commit_data); }
 
    //! @copydoc ::boost::intrusive::treap::insert_unique_check(const_iterator,const key_type&,const priority_type &,insert_commit_data&)
-   std::pair<iterator, bool> insert_check
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator, bool> insert_check
       ( const_iterator hint, const key_type &key, const priority_type &prio, insert_commit_data &commit_data)
    {  return tree_type::insert_unique_check(hint, key, prio, commit_data); }
 
-   //! @copydoc ::boost::intrusive::treap::insert_unique_check(const KeyType&,KeyTypeKeyCompare,PrioValuePrioCompare,insert_commit_data&)
+   //! @copydoc ::boost::intrusive::treap::insert_unique_check(const KeyType&,KeyTypeKeyCompare,const PrioType&,PrioValuePrioCompare,insert_commit_data&)
    template<class KeyType, class KeyTypeKeyCompare, class PrioType, class PrioValuePrioCompare>
-   std::pair<iterator, bool> insert_check
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator, bool> insert_check
       ( const KeyType &key, KeyTypeKeyCompare comp, const PrioType &prio, PrioValuePrioCompare pcomp
       , insert_commit_data &commit_data)
    {  return tree_type::insert_unique_check(key, comp, prio, pcomp, commit_data); }
 
-   //! @copydoc ::boost::intrusive::treap::insert_unique_check(const_iterator,const KeyType&,KeyTypeKeyCompare,PrioValuePrioCompare,insert_commit_data&)
+   //! @copydoc ::boost::intrusive::treap::insert_unique_check(const_iterator,const KeyType&,KeyTypeKeyCompare,const PrioType&,PrioValuePrioCompare,insert_commit_data&)
    template<class KeyType, class KeyTypeKeyCompare, class PrioType, class PrioValuePrioCompare>
    std::pair<iterator, bool> insert_check
       ( const_iterator hint
@@ -270,28 +285,28 @@ class treap_set_impl
 
    //! @copydoc ::boost::intrusive::treap::insert_unique(Iterator,Iterator)
    template<class Iterator>
-   void insert(Iterator b, Iterator e)
+   BOOST_INTRUSIVE_FORCEINLINE void insert(Iterator b, Iterator e)
    {  tree_type::insert_unique(b, e);  }
 
    //! @copydoc ::boost::intrusive::treap::insert_unique_commit
-   iterator insert_commit(reference value, const insert_commit_data &commit_data) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator insert_commit(reference value, const insert_commit_data &commit_data) BOOST_NOEXCEPT
    {  return tree_type::insert_unique_commit(value, commit_data);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
    //! @copydoc ::boost::intrusive::treap::insert_before
-   iterator insert_before(const_iterator pos, reference value) BOOST_NOEXCEPT;
+   iterator insert_before(const_iterator pos, reference value);
 
    //! @copydoc ::boost::intrusive::treap::push_back
-   void push_back(reference value) BOOST_NOEXCEPT;
+   void push_back(reference value);
 
    //! @copydoc ::boost::intrusive::treap::push_front
-   void push_front(reference value) BOOST_NOEXCEPT;
+   void push_front(reference value);
 
    //! @copydoc ::boost::intrusive::treap::erase(const_iterator)
-   iterator erase(const_iterator i) BOOST_NOEXCEPT;
+   iterator erase(const_iterator i);
 
    //! @copydoc ::boost::intrusive::treap::erase(const_iterator,const_iterator)
-   iterator erase(const_iterator b, const_iterator e) BOOST_NOEXCEPT;
+   iterator erase(const_iterator b, const_iterator e);
 
    //! @copydoc ::boost::intrusive::treap::erase(const key_type &)
    size_type erase(const key_type &key);
@@ -302,11 +317,11 @@ class treap_set_impl
 
    //! @copydoc ::boost::intrusive::treap::erase_and_dispose(const_iterator,Disposer)
    template<class Disposer>
-   iterator erase_and_dispose(const_iterator i, Disposer disposer) BOOST_NOEXCEPT;
+   iterator erase_and_dispose(const_iterator i, Disposer disposer);
 
    //! @copydoc ::boost::intrusive::treap::erase_and_dispose(const_iterator,const_iterator,Disposer)
    template<class Disposer>
-   iterator erase_and_dispose(const_iterator b, const_iterator e, Disposer disposer) BOOST_NOEXCEPT;
+   iterator erase_and_dispose(const_iterator b, const_iterator e, Disposer disposer);
 
    //! @copydoc ::boost::intrusive::treap::erase_and_dispose(const key_type &, Disposer)
    template<class Disposer>
@@ -323,16 +338,32 @@ class treap_set_impl
    template<class Disposer>
    void clear_and_dispose(Disposer disposer) BOOST_NOEXCEPT;
 
+   #else
+
+   using tree_type::erase;
+   using tree_type::erase_and_dispose;
+
+   //Only key_comp() guarantees at most one equivalent element (a KeyTypeKeyCompare can be
+   //coarser), so the key_type overloads can erase the unique element.
+   BOOST_INTRUSIVE_FORCEINLINE size_type erase(const key_type &key)
+   {  return tree_type::priv_erase_unique(*this, key, detail::null_disposer());  }
+
+   template<class Disposer>
+   BOOST_INTRUSIVE_FORCEINLINE size_type erase_and_dispose(const key_type &key, Disposer disposer)
+   {  return tree_type::priv_erase_unique(*this, key, disposer);  }
+
    #endif   //   #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
    //! @copydoc ::boost::intrusive::treap::count(const key_type &)const
-   size_type count(const key_type &key) const
+   BOOST_INTRUSIVE_FORCEINLINE size_type count(const key_type &key) const
    {  return static_cast<size_type>(this->tree_type::find(key) != this->tree_type::cend()); }
 
    //! @copydoc ::boost::intrusive::treap::count(const KeyType&,KeyTypeKeyCompare)const
+   //!
+   //! <b>Note</b>: A KeyTypeKeyCompare coarser than key_comp() can find several elements.
    template<class KeyType, class KeyTypeKeyCompare>
-   size_type count(const KeyType& key, KeyTypeKeyCompare comp) const
-   {  return static_cast<size_type>(this->tree_type::find(key, comp) != this->tree_type::cend()); }
+   BOOST_INTRUSIVE_FORCEINLINE size_type count(const KeyType& key, KeyTypeKeyCompare comp) const
+   {  return this->tree_type::count(key, comp);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
@@ -381,22 +412,22 @@ class treap_set_impl
    #endif   //   #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
    //! @copydoc ::boost::intrusive::treap::equal_range(const key_type &)
-   std::pair<iterator,iterator> equal_range(const key_type &key)
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator,iterator> equal_range(const key_type &key)
    {  return this->tree_type::lower_bound_range(key); }
 
    //! @copydoc ::boost::intrusive::treap::equal_range(const KeyType&,KeyTypeKeyCompare)
    template<class KeyType, class KeyTypeKeyCompare>
-   std::pair<iterator,iterator> equal_range(const KeyType& key, KeyTypeKeyCompare comp)
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator,iterator> equal_range(const KeyType& key, KeyTypeKeyCompare comp)
    {  return this->tree_type::equal_range(key, comp); }
 
    //! @copydoc ::boost::intrusive::treap::equal_range(const key_type &)const
-   std::pair<const_iterator, const_iterator>
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<const_iterator, const_iterator>
       equal_range(const key_type &key) const
    {  return this->tree_type::lower_bound_range(key); }
 
    //! @copydoc ::boost::intrusive::treap::equal_range(const KeyType&,KeyTypeKeyCompare)const
    template<class KeyType, class KeyTypeKeyCompare>
-   std::pair<const_iterator, const_iterator>
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<const_iterator, const_iterator>
       equal_range(const KeyType& key, KeyTypeKeyCompare comp) const
    {  return this->tree_type::equal_range(key, comp); }
 
@@ -441,9 +472,6 @@ class treap_set_impl
    //! @copydoc ::boost::intrusive::treap::replace_node
    void replace_node(iterator replace_this, reference with_this) BOOST_NOEXCEPT;
 
-   //! @copydoc ::boost::intrusive::treap::remove_node
-   void remove_node(reference value) BOOST_NOEXCEPT;
-
 
    //! @copydoc ::boost::intrusive::treap::merge_unique
    template<class ...Options2>
@@ -456,11 +484,11 @@ class treap_set_impl
    #else
 
    template<class Compare2>
-   void merge(treap_set_impl<ValueTraits, VoidOrKeyOfValue, Compare2, VoidOrPrioOfValue, VoidOrPrioComp, SizeType, ConstantTimeSize, HeaderHolder> &source)
+   BOOST_INTRUSIVE_FORCEINLINE void merge(treap_set_impl<ValueTraits, VoidOrKeyOfValue, Compare2, VoidOrPrioOfValue, VoidOrPrioComp, SizeType, ConstantTimeSize, HeaderHolder> &source)
    {  return tree_type::merge_unique(source);  }
 
    template<class Compare2>
-   void merge(treap_multiset_impl<ValueTraits, VoidOrKeyOfValue, Compare2, VoidOrPrioOfValue, VoidOrPrioComp, SizeType, ConstantTimeSize, HeaderHolder> &source)
+   BOOST_INTRUSIVE_FORCEINLINE void merge(treap_multiset_impl<ValueTraits, VoidOrKeyOfValue, Compare2, VoidOrPrioOfValue, VoidOrPrioComp, SizeType, ConstantTimeSize, HeaderHolder> &source)
    {  return tree_type::merge_unique(source);  }
 
    #endif   //#ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
@@ -479,6 +507,7 @@ template<class T, class O1 = void, class O2 = void
 #endif
 struct make_treap_set
 {
+   /// @cond
    typedef typename pack_options
       < treap_defaults,
       #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
@@ -541,7 +570,7 @@ class treap_set
    //Assert if passed value traits are compatible with the type
    BOOST_INTRUSIVE_STATIC_ASSERT((detail::is_same<typename value_traits::value_type, T>::value));
 
-   inline treap_set()
+   BOOST_INTRUSIVE_FORCEINLINE treap_set()
       :  Base()
    {}
 
@@ -559,35 +588,45 @@ class treap_set
       :  Base(b, e, cmp, pcmp, v_traits)
    {}
 
-   inline treap_set(BOOST_RV_REF(treap_set) x)
+   BOOST_INTRUSIVE_FORCEINLINE treap_set(BOOST_RV_REF(treap_set) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline treap_set& operator=(BOOST_RV_REF(treap_set) x)
+   BOOST_INTRUSIVE_FORCEINLINE treap_set& operator=(BOOST_RV_REF(treap_set) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<treap_set &>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(treap_set &x, treap_set &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const treap_set &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const treap_set &src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(treap_set) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(treap_set) src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static treap_set &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static treap_set &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<treap_set &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const treap_set &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const treap_set &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<const treap_set &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static treap_set &container_from_iterator(iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static treap_set &container_from_iterator(iterator it) BOOST_NOEXCEPT
    {  return static_cast<treap_set &>(Base::container_from_iterator(it));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const treap_set &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const treap_set &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
    {  return static_cast<const treap_set &>(Base::container_from_iterator(it));   }
 };
 
@@ -604,6 +643,10 @@ class treap_set
 //! \c base_hook<>/member_hook<>/value_traits<>,
 //! \c constant_time_size<>, \c size_type<>,
 //! \c compare<>, \c priority<> and \c priority_of_value<>
+//!
+//! The hooks can't use the \c auto_unlink link mode: an auto-unlink hook unlinks the
+//! node without the priority comparison, so the heap order of the priorities would
+//! be broken.
 #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
 template<class T, class ...Options>
 #else
@@ -622,37 +665,37 @@ class treap_multiset_impl
    /// @endcond
 
    public:
-   typedef typename implementation_defined::value_type               value_type;
-   typedef typename implementation_defined::value_traits             value_traits;
-   typedef typename implementation_defined::key_type                 key_type;
-   typedef typename implementation_defined::key_of_value             key_of_value;
-   typedef typename implementation_defined::pointer                  pointer;
-   typedef typename implementation_defined::const_pointer            const_pointer;
-   typedef typename implementation_defined::reference                reference;
-   typedef typename implementation_defined::const_reference          const_reference;
-   typedef typename implementation_defined::difference_type          difference_type;
-   typedef typename implementation_defined::size_type                size_type;
-   typedef typename implementation_defined::value_compare            value_compare;
-   typedef typename implementation_defined::key_compare              key_compare;
-   typedef typename implementation_defined::priority_type            priority_type;
-   typedef typename implementation_defined::priority_compare         priority_compare;
-   typedef typename implementation_defined::iterator                 iterator;
-   typedef typename implementation_defined::const_iterator           const_iterator;
-   typedef typename implementation_defined::reverse_iterator         reverse_iterator;
-   typedef typename implementation_defined::const_reverse_iterator   const_reverse_iterator;
-   typedef typename implementation_defined::insert_commit_data       insert_commit_data;
-   typedef typename implementation_defined::node_traits              node_traits;
-   typedef typename implementation_defined::node                     node;
-   typedef typename implementation_defined::node_ptr                 node_ptr;
-   typedef typename implementation_defined::const_node_ptr           const_node_ptr;
-   typedef typename implementation_defined::node_algorithms          node_algorithms;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_type)               value_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_traits)             value_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_type)                 key_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_of_value)             key_of_value;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::pointer)                  pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_pointer)            const_pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reference)                reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reference)          const_reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::difference_type)          difference_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::size_type)                size_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_compare)            value_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_compare)              key_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::priority_type)            priority_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::priority_compare)         priority_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::iterator)                 iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_iterator)           const_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reverse_iterator)         reverse_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reverse_iterator)   const_reverse_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::insert_commit_data)       insert_commit_data;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_traits)              node_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node)                     node;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_ptr)                 node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_node_ptr)           const_node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_algorithms)          node_algorithms;
 
    static const bool constant_time_size = implementation_defined::constant_time_size;
 
    public:
 
    //! @copydoc ::boost::intrusive::treap::treap()
-   treap_multiset_impl()
+   BOOST_INTRUSIVE_FORCEINLINE treap_multiset_impl()
       :  tree_type()
    {}
 
@@ -672,16 +715,27 @@ class treap_multiset_impl
       : tree_type(false, b, e, cmp, pcmp, v_traits)
    {}
 
-   //! <b>Effects</b>: to-do
-   //!
-   treap_multiset_impl(BOOST_RV_REF(treap_multiset_impl) x)
+   //! @copydoc ::boost::intrusive::treap::treap(treap &&)
+   BOOST_INTRUSIVE_FORCEINLINE treap_multiset_impl(BOOST_RV_REF(treap_multiset_impl) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_constructible<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<value_traits>::value &&
+                        ::boost::move_detail::is_nothrow_copy_constructible<priority_compare>::value)
       :  tree_type(BOOST_MOVE_BASE(tree_type, x))
    {}
 
-   //! <b>Effects</b>: to-do
-   //!
-   treap_multiset_impl& operator=(BOOST_RV_REF(treap_multiset_impl) x)
+   //! @copydoc ::boost::intrusive::treap::operator=(treap &&)
+   BOOST_INTRUSIVE_FORCEINLINE treap_multiset_impl& operator=(BOOST_RV_REF(treap_multiset_impl) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value &&
+                        ::boost::move_detail::is_nothrow_copy_assignable<priority_compare>::value)
+   #endif
    {  return static_cast<treap_multiset_impl&>(tree_type::operator=(BOOST_MOVE_BASE(tree_type, x)));  }
+
+   //! @copydoc ::boost::intrusive::treap::swap
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(treap_multiset_impl &x, treap_multiset_impl &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
    //! @copydoc ::boost::intrusive::treap::~treap()
@@ -771,7 +825,7 @@ class treap_multiset_impl
 
    //! @copydoc ::boost::intrusive::treap::clone_from(treap&&,Cloner,Disposer)
    template <class Cloner, class Disposer>
-   void clone_from(BOOST_RV_REF(treap_multiset_impl) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(treap_multiset_impl) src, Cloner cloner, Disposer disposer)
    {  tree_type::clone_from(BOOST_MOVE_BASE(tree_type, src), cloner, disposer);  }
 
    #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
@@ -799,33 +853,33 @@ class treap_multiset_impl
    #endif   //#ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
    //! @copydoc ::boost::intrusive::treap::insert_equal(reference)
-   iterator insert(reference value)
+   BOOST_INTRUSIVE_FORCEINLINE iterator insert(reference value)
    {  return tree_type::insert_equal(value);  }
 
    //! @copydoc ::boost::intrusive::treap::insert_equal(const_iterator,reference)
-   iterator insert(const_iterator hint, reference value)
+   BOOST_INTRUSIVE_FORCEINLINE iterator insert(const_iterator hint, reference value)
    {  return tree_type::insert_equal(hint, value);  }
 
    //! @copydoc ::boost::intrusive::treap::insert_equal(Iterator,Iterator)
    template<class Iterator>
-   void insert(Iterator b, Iterator e)
+   BOOST_INTRUSIVE_FORCEINLINE void insert(Iterator b, Iterator e)
    {  tree_type::insert_equal(b, e);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
    //! @copydoc ::boost::intrusive::treap::insert_before
-   iterator insert_before(const_iterator pos, reference value) BOOST_NOEXCEPT;
+   iterator insert_before(const_iterator pos, reference value);
 
    //! @copydoc ::boost::intrusive::treap::push_back
-   void push_back(reference value) BOOST_NOEXCEPT;
+   void push_back(reference value);
 
    //! @copydoc ::boost::intrusive::treap::push_front
-   void push_front(reference value) BOOST_NOEXCEPT;
+   void push_front(reference value);
 
    //! @copydoc ::boost::intrusive::treap::erase(const_iterator)
-   iterator erase(const_iterator i) BOOST_NOEXCEPT;
+   iterator erase(const_iterator i);
 
    //! @copydoc ::boost::intrusive::treap::erase(const_iterator,const_iterator)
-   iterator erase(const_iterator b, const_iterator e) BOOST_NOEXCEPT;
+   iterator erase(const_iterator b, const_iterator e);
 
    //! @copydoc ::boost::intrusive::treap::erase(const key_type &)
    size_type erase(const key_type &key);
@@ -836,11 +890,11 @@ class treap_multiset_impl
 
    //! @copydoc ::boost::intrusive::treap::erase_and_dispose(const_iterator,Disposer)
    template<class Disposer>
-   iterator erase_and_dispose(const_iterator i, Disposer disposer) BOOST_NOEXCEPT;
+   iterator erase_and_dispose(const_iterator i, Disposer disposer);
 
    //! @copydoc ::boost::intrusive::treap::erase_and_dispose(const_iterator,const_iterator,Disposer)
    template<class Disposer>
-   iterator erase_and_dispose(const_iterator b, const_iterator e, Disposer disposer) BOOST_NOEXCEPT;
+   iterator erase_and_dispose(const_iterator b, const_iterator e, Disposer disposer);
 
    //! @copydoc ::boost::intrusive::treap::erase_and_dispose(const key_type &, Disposer)
    template<class Disposer>
@@ -961,25 +1015,22 @@ class treap_multiset_impl
    //! @copydoc ::boost::intrusive::treap::replace_node
    void replace_node(iterator replace_this, reference with_this) BOOST_NOEXCEPT;
 
-   //! @copydoc ::boost::intrusive::treap::remove_node
-   void remove_node(reference value) BOOST_NOEXCEPT;
-
-   //! @copydoc ::boost::intrusive::treap::merge_unique
+   //! @copydoc ::boost::intrusive::treap::merge_equal
    template<class ...Options2>
    void merge(treap_multiset<T, Options2...> &source);
 
-   //! @copydoc ::boost::intrusive::treap::merge_unique
+   //! @copydoc ::boost::intrusive::treap::merge_equal
    template<class ...Options2>
    void merge(treap_set<T, Options2...> &source);
 
    #else
 
    template<class Compare2>
-   void merge(treap_multiset_impl<ValueTraits, VoidOrKeyOfValue, Compare2, VoidOrPrioOfValue, VoidOrPrioComp, SizeType, ConstantTimeSize, HeaderHolder> &source)
+   BOOST_INTRUSIVE_FORCEINLINE void merge(treap_multiset_impl<ValueTraits, VoidOrKeyOfValue, Compare2, VoidOrPrioOfValue, VoidOrPrioComp, SizeType, ConstantTimeSize, HeaderHolder> &source)
    {  return tree_type::merge_equal(source);  }
 
    template<class Compare2>
-   void merge(treap_set_impl<ValueTraits, VoidOrKeyOfValue, Compare2, VoidOrPrioOfValue, VoidOrPrioComp, SizeType, ConstantTimeSize, HeaderHolder> &source)
+   BOOST_INTRUSIVE_FORCEINLINE void merge(treap_set_impl<ValueTraits, VoidOrKeyOfValue, Compare2, VoidOrPrioOfValue, VoidOrPrioComp, SizeType, ConstantTimeSize, HeaderHolder> &source)
    {  return tree_type::merge_equal(source);  }
 
    #endif   //#ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
@@ -998,6 +1049,7 @@ template<class T, class O1 = void, class O2 = void
 #endif
 struct make_treap_multiset
 {
+   /// @cond
    typedef typename pack_options
       < treap_defaults,
       #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
@@ -1060,7 +1112,7 @@ class treap_multiset
    //Assert if passed value traits are compatible with the type
    BOOST_INTRUSIVE_STATIC_ASSERT((detail::is_same<typename value_traits::value_type, T>::value));
 
-   inline treap_multiset()
+   BOOST_INTRUSIVE_FORCEINLINE treap_multiset()
       :  Base()
    {}
 
@@ -1078,35 +1130,45 @@ class treap_multiset
       :  Base(b, e, cmp, pcmp, v_traits)
    {}
 
-   inline treap_multiset(BOOST_RV_REF(treap_multiset) x)
+   BOOST_INTRUSIVE_FORCEINLINE treap_multiset(BOOST_RV_REF(treap_multiset) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline treap_multiset& operator=(BOOST_RV_REF(treap_multiset) x)
+   BOOST_INTRUSIVE_FORCEINLINE treap_multiset& operator=(BOOST_RV_REF(treap_multiset) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<treap_multiset &>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(treap_multiset &x, treap_multiset &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const treap_multiset &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const treap_multiset &src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(treap_multiset) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(treap_multiset) src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static treap_multiset &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static treap_multiset &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<treap_multiset &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const treap_multiset &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const treap_multiset &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<const treap_multiset &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static treap_multiset &container_from_iterator(iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static treap_multiset &container_from_iterator(iterator it) BOOST_NOEXCEPT
    {  return static_cast<treap_multiset &>(Base::container_from_iterator(it));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const treap_multiset &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const treap_multiset &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
    {  return static_cast<const treap_multiset &>(Base::container_from_iterator(it));   }
 };
 

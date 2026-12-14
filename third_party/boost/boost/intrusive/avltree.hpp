@@ -77,7 +77,7 @@ class avltree_impl
    /// @endcond
 {
    public:
-   typedef ValueTraits value_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(ValueTraits)                                               value_traits;
    /// @cond
    typedef bstree_impl< ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, SizeType
                       , ConstantTimeSize, AvlTreeAlgorithms
@@ -85,30 +85,34 @@ class avltree_impl
    typedef tree_type                                                 implementation_defined;
    /// @endcond
 
-   typedef typename implementation_defined::pointer                  pointer;
-   typedef typename implementation_defined::const_pointer            const_pointer;
-   typedef typename implementation_defined::value_type               value_type;
-   typedef typename implementation_defined::key_type                 key_type;
-   typedef typename implementation_defined::key_of_value             key_of_value;
-   typedef typename implementation_defined::reference                reference;
-   typedef typename implementation_defined::const_reference          const_reference;
-   typedef typename implementation_defined::difference_type          difference_type;
-   typedef typename implementation_defined::size_type                size_type;
-   typedef typename implementation_defined::value_compare            value_compare;
-   typedef typename implementation_defined::key_compare              key_compare;
-   typedef typename implementation_defined::iterator                 iterator;
-   typedef typename implementation_defined::const_iterator           const_iterator;
-   typedef typename implementation_defined::reverse_iterator         reverse_iterator;
-   typedef typename implementation_defined::const_reverse_iterator   const_reverse_iterator;
-   typedef typename implementation_defined::node_traits              node_traits;
-   typedef typename implementation_defined::node                     node;
-   typedef typename implementation_defined::node_ptr                 node_ptr;
-   typedef typename implementation_defined::const_node_ptr           const_node_ptr;
-   typedef typename implementation_defined::node_algorithms          node_algorithms;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::pointer)                  pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_pointer)            const_pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_type)               value_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_type)                 key_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_of_value)             key_of_value;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reference)                reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reference)          const_reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::difference_type)          difference_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::size_type)                size_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_compare)            value_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_compare)              key_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::iterator)                 iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_iterator)           const_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reverse_iterator)         reverse_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reverse_iterator)   const_reverse_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_traits)              node_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node)                     node;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_ptr)                 node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_node_ptr)           const_node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_algorithms)          node_algorithms;
 
    static const bool constant_time_size = implementation_defined::constant_time_size;
    /// @cond
    private:
+
+   //Not supported: they build a new shape for the tree without restoring the balance factors
+   using tree_type::rebalance;
+   using tree_type::rebalance_subtree;
 
    //noncopyable
    BOOST_MOVABLE_BUT_NOT_COPYABLE(avltree_impl)
@@ -117,15 +121,15 @@ class avltree_impl
 
    public:
 
-   typedef typename implementation_defined::insert_commit_data insert_commit_data;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::insert_commit_data)       insert_commit_data;
 
    //! @copydoc ::boost::intrusive::bstree::bstree()
-   avltree_impl()
+   BOOST_INTRUSIVE_FORCEINLINE avltree_impl()
       :  tree_type()
    {}
 
    //! @copydoc ::boost::intrusive::bstree::bstree(const key_compare &,const value_traits &)
-   explicit avltree_impl( const key_compare &cmp, const value_traits &v_traits = value_traits())
+   BOOST_INTRUSIVE_FORCEINLINE explicit avltree_impl( const key_compare &cmp, const value_traits &v_traits = value_traits())
       :  tree_type(cmp, v_traits)
    {}
 
@@ -138,13 +142,24 @@ class avltree_impl
    {}
 
    //! @copydoc ::boost::intrusive::bstree::bstree(bstree &&)
-   avltree_impl(BOOST_RV_REF(avltree_impl) x)
+   BOOST_INTRUSIVE_FORCEINLINE avltree_impl(BOOST_RV_REF(avltree_impl) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_constructible<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<value_traits>::value)
       :  tree_type(BOOST_MOVE_BASE(tree_type, x))
    {}
 
    //! @copydoc ::boost::intrusive::bstree::operator=(bstree &&)
-   avltree_impl& operator=(BOOST_RV_REF(avltree_impl) x)
+   BOOST_INTRUSIVE_FORCEINLINE avltree_impl& operator=(BOOST_RV_REF(avltree_impl) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value)
+   #endif
    {  return static_cast<avltree_impl&>(tree_type::operator=(BOOST_MOVE_BASE(tree_type, x))); }
+
+   //! @copydoc ::boost::intrusive::bstree::swap
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(avltree_impl &x, avltree_impl &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
@@ -235,7 +250,7 @@ class avltree_impl
 
    //! @copydoc ::boost::intrusive::bstree::clone_from(bstree&&,Cloner,Disposer)
    template <class Cloner, class Disposer>
-   void clone_from(BOOST_RV_REF(avltree_impl) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(avltree_impl) src, Cloner cloner, Disposer disposer)
    {  tree_type::clone_from(BOOST_MOVE_BASE(tree_type, src), cloner, disposer);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
@@ -434,11 +449,11 @@ class avltree_impl
    //! @copydoc ::boost::intrusive::bstree::remove_node
    void remove_node(reference value) BOOST_NOEXCEPT;
 
-   //! @copydoc ::boost::intrusive::bstree::merge_unique(bstree<T, Options2...>&)
+   //! @copydoc ::boost::intrusive::bstree::merge_unique
    template<class T, class ...Options2>
    void merge_unique(avltree<T, Options2...> &);
 
-   //! @copydoc ::boost::intrusive::bstree::merge_equal(bstree<T, Options2...>&)
+   //! @copydoc ::boost::intrusive::bstree::merge_equal
    template<class T, class ...Options2>
    void merge_equal(avltree<T, Options2...> &);
 
@@ -454,7 +469,6 @@ class avltree_impl
 
    friend bool operator>=(const avltree_impl &x, const avltree_impl &y);
 
-   friend void swap(avltree_impl &x, avltree_impl &y);
    #endif   //#ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 };
 
@@ -533,11 +547,11 @@ class avltree
    //Assert if passed value traits are compatible with the type
    BOOST_INTRUSIVE_STATIC_ASSERT((detail::is_same<typename value_traits::value_type, T>::value));
 
-   inline avltree()
+   BOOST_INTRUSIVE_FORCEINLINE avltree()
       :  Base()
    {}
 
-   inline explicit avltree( const key_compare &cmp, const value_traits &v_traits = value_traits())
+   BOOST_INTRUSIVE_FORCEINLINE explicit avltree( const key_compare &cmp, const value_traits &v_traits = value_traits())
       :  Base(cmp, v_traits)
    {}
 
@@ -548,35 +562,45 @@ class avltree
       :  Base(unique, b, e, cmp, v_traits)
    {}
 
-   inline avltree(BOOST_RV_REF(avltree) x)
+   BOOST_INTRUSIVE_FORCEINLINE avltree(BOOST_RV_REF(avltree) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline avltree& operator=(BOOST_RV_REF(avltree) x)
+   BOOST_INTRUSIVE_FORCEINLINE avltree& operator=(BOOST_RV_REF(avltree) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<avltree &>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(avltree &x, avltree &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const avltree &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const avltree &src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(avltree) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(avltree) src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static avltree &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static avltree &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<avltree &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const avltree &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const avltree &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<const avltree &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static avltree &container_from_iterator(iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static avltree &container_from_iterator(iterator it) BOOST_NOEXCEPT
    {  return static_cast<avltree &>(Base::container_from_iterator(it));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const avltree &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const avltree &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
    {  return static_cast<const avltree &>(Base::container_from_iterator(it));   }
 };
 

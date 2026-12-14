@@ -46,8 +46,7 @@ ci_digest_encoded(
 BOOST_URL_DECL
 void
 normalized_path_digest(
-    core::string_view str,
-    bool remove_unmatched,
+    segments_encoded_view segs,
     fnv_1a& hasher) noexcept;
 
 BOOST_URL_DECL
@@ -90,7 +89,7 @@ digest(std::size_t salt) const noexcept
     detail::ci_digest_encoded(impl().get(id_host), h);
     h.put(impl().get(id_port));
     detail::normalized_path_digest(
-        impl().get(id_path), is_path_absolute(), h);
+        encoded_segments(), h);
     detail::digest_encoded(impl().get(id_query), h);
     detail::digest_encoded(impl().get(id_frag), h);
     return h.digest();
@@ -191,14 +190,16 @@ encoded_authority() const noexcept
         BOOST_ASSERT(has_authority());
         s.remove_prefix(2);
     }
+    // [ user [ ":" pass ] "@" ] host [ ":" port ]
     return make_pct_string_view_unsafe(
         s.data(),
         s.size(),
         impl().decoded_[id_user] +
+            has_password() +
             impl().decoded_[id_pass] +
+            has_userinfo() +
             impl().decoded_[id_host] +
-            impl().decoded_[id_port] +
-            has_password());
+            impl().len(id_port));
 }
 
 //------------------------------------------------
@@ -361,10 +362,6 @@ encoded_host_address() const noexcept
     case urls::host_type::ipv6:
     case urls::host_type::ipvfuture:
     {
-        BOOST_ASSERT(
-            impl().decoded_[id_host] ==
-                s.size() ||
-            !this->encoded_zone_id().empty());
         BOOST_ASSERT(s.size() >= 2);
         BOOST_ASSERT(s.front() == '[');
         BOOST_ASSERT(s.back() == ']');

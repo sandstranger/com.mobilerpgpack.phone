@@ -2,8 +2,8 @@
 // basic_xml_iarchive.ipp:
 
 // (C) Copyright 2002 Robert Ramey - http://www.rrsd.com . 
-// Use, modification and distribution is subject to the Boost Software
-// License, Version 1.0. (See accompanying file LICENSE_1_0.txt or copy at
+// Distributed under the Boost Software License, Version 1.0.
+// (See accompanying file LICENSE_1_0.txt or copy at
 // http://www.boost.org/LICENSE_1_0.txt)
 
 //  See http://www.boost.org for updates, documentation, and revision history.
@@ -16,6 +16,7 @@
 #include <boost/serialization/throw_exception.hpp>
 #include <boost/archive/xml_archive_exception.hpp>
 #include <boost/archive/basic_xml_iarchive.hpp>
+#include <boost/archive/detail/stream_position_message.hpp>
 #include <boost/serialization/tracking.hpp>
 
 namespace boost {
@@ -32,8 +33,14 @@ basic_xml_iarchive<Archive>::load_start(const char *name){
         return;
     bool result = this->This()->gimpl->parse_start_tag(this->This()->get_is());
     if(true != result){
+        const std::string message = detail::stream_position_message(
+            this->This()->get_is().rdbuf()
+        );
         boost::serialization::throw_exception(
-            archive_exception(archive_exception::input_stream_error)
+            archive_exception(
+                archive_exception::input_stream_error,
+                message.c_str()
+            )
         );
     }
     // don't check start tag at highest level
@@ -48,8 +55,14 @@ basic_xml_iarchive<Archive>::load_end(const char *name){
         return;
     bool result = this->This()->gimpl->parse_end_tag(this->This()->get_is());
     if(true != result){
+        const std::string message = detail::stream_position_message(
+            this->This()->get_is().rdbuf()
+        );
         boost::serialization::throw_exception(
-            archive_exception(archive_exception::input_stream_error)
+            archive_exception(
+                archive_exception::input_stream_error,
+                message.c_str()
+            )
         );
     }
     

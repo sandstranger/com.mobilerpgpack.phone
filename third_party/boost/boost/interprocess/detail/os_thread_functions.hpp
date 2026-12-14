@@ -33,8 +33,9 @@
 #include <boost/interprocess/detail/config_begin.hpp>
 #include <boost/interprocess/detail/workaround.hpp>
 #include <boost/interprocess/streams/bufferstream.hpp>
+#include <boost/assert.hpp>
 #include <cstddef>
-#include <cassert>
+#include <cstdlib>
 
 #if defined(BOOST_INTERPROCESS_WINDOWS)
 #  include <boost/interprocess/detail/win32_api.hpp>
@@ -58,10 +59,46 @@
 
 #if defined(__linux__)
    #include <sys/syscall.h>
+   #include <fcntl.h>
+   #include <cstring>
+   #include <cstdlib>
 #elif defined(__FreeBSD__)
    #include <pthread_np.h>
+   //struct kinfo_proc lives here
+   #include <sys/user.h>
 #elif defined(__APPLE__)
+   // TargetConditionals.h first: the TARGET_OS_* tests below depend on it.
+   // Availability.h defines __MAC_OS_X_VERSION_MIN_REQUIRED and
+   // __IPHONE_OS_VERSION_MIN_REQUIRED (pthread.h pulls it in transitively,
+   // but don't rely on that).
+   #include <TargetConditionals.h>
+   #include <Availability.h>
    #include <pthread.h>
+
+   // Officially MacOs 10.6 does not support PPC although
+   // early developer previews did include a working PowerPC kernel.
+   // There is a community-created 10.6.8 for PPC that works on G4 and G5 Macs
+   // but does not support pthread_threadid_np. So we will disable it for all PPC platforms.
+   #if !defined(__ppc__) && !defined(__ppc64__) 
+      // pthread_threadid_np: macOS 10.6+, iOS 3.2+; every tvOS, watchOS and
+      // visionOS release provides it.
+      #if (defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) \
+           && __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ >= 1060) \
+         || (defined(__MAC_OS_X_VERSION_MIN_REQUIRED) \
+              && __MAC_OS_X_VERSION_MIN_REQUIRED >= 1060) \
+         || (defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__) \
+              && __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__ >= 30200) \
+         || (defined(__IPHONE_OS_VERSION_MIN_REQUIRED) \
+              && __IPHONE_OS_VERSION_MIN_REQUIRED >= 30200) \
+         || defined(__ENVIRONMENT_TV_OS_VERSION_MIN_REQUIRED__) \
+         || defined(__ENVIRONMENT_WATCH_OS_VERSION_MIN_REQUIRED__) \
+         || (defined(TARGET_OS_TV) && TARGET_OS_TV) \
+         || (defined(TARGET_OS_WATCH) && TARGET_OS_WATCH) \
+         || (defined(TARGET_OS_VISION) && TARGET_OS_VISION) \
+         || (defined(TARGET_OS_XR) && TARGET_OS_XR)
+         #define BOOST_INTERPROCESS_HAS_PTHREAD_THREADID_NP
+      #endif   //macOS 10.6+, iOS 3.2+; tvOS, watchOS, visionOS
+   #endif   //PPC
 #elif defined(__NetBSD__)
    #include <lwp.h>
 #elif defined(__OpenBSD__)
@@ -324,7 +361,7 @@ inline OS_systemwide_thread_id_t get_current_systemwide_thread_id()
 inline OS_systemwide_thread_id_t get_invalid_systemwide_thread_id()
 {  return -1;   }
 
-#elif defined(__APPLE__) && !defined(BOOST_INTERPROCESS_USE_PTHREAD_AS_SYSTEMWIDE_THREAD_ID)
+#elif defined(BOOST_INTERPROCESS_HAS_PTHREAD_THREADID_NP) && !defined(BOOST_INTERPROCESS_USE_PTHREAD_AS_SYSTEMWIDE_THREAD_ID)
 
 typedef uint64_t OS_systemwide_thread_id_t;
 
@@ -599,8 +636,143 @@ inline void thread_sleep_ms(unsigned int ms)
    }
 }
 
+#if defined(__linux__)
+
+//On Linux the process start time (field 22 of /proc/self/stat) is expressed in
+//clock ticks since system boot. Combined with the pid it yields a value that
+//changes when the kernel reuses a pid, which is what the intermodule singleton
+//map name needs to stay unique. /dev/shm is cleared on reboot, so a
+//boot-relative value is enough. The value is invariant for the process, so it
+//is parsed once and cached instead of re-reading /proc on every call.
+inline unsigned long long read_process_start_time_us()
+{
+   int fd = BOOST_INTERPROCESS_EINTR_RETRY(int, -1, ::open("/proc/self/stat", O_RDONLY));
+   if(fd < 0){
+      return 0u;
+   }
+   char buf[512];
+   std::size_t total = 0u;
+   ssize_t r;
+   while(total < (sizeof(buf) - 1u) &&
+         (r = BOOST_INTERPROCESS_EINTR_RETRY(ssize_t, -1, ::read(fd, buf + total, sizeof(buf) - 1u - total))) > 0){
+      total += static_cast<std::size_t>(r);
+   }
+   ::close(fd);
+   buf[total] = '\0';
+
+   //The comm field (2nd) is enclosed in parentheses and may itself contain
+   //spaces or ')', so scan from the last ')' to reach the numeric fields.
+   char *p = std::strrchr(buf, ')');
+   if(!p){
+      return 0u;
+   }
+   ++p;
+   //Skip fields 3 (state) up to 21 (itrealvalue), 19 fields, then read
+   //field 22 (starttime).
+   for(unsigned i = 0; i != 19u; ++i){
+      while(*p == ' ') ++p;
+      while(*p && *p != ' ') ++p;
+   }
+   while(*p == ' ') ++p;
+
+   unsigned long long ticks = std::strtoull(p, 0, 10);
+   long clk_tck = ::sysconf(_SC_CLK_TCK);
+   if(clk_tck <= 0){
+      return ticks;
+   }
+   return ticks * 1000000ull / static_cast<unsigned long long>(clk_tck);
+}
+
+inline unsigned long long get_current_process_creation_time()
+{
+   static const unsigned long long creation_time = read_process_start_time_us();
+   return creation_time;
+}
+
+#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
+
+//On these systems the kernel only exposes a wall-clock process start time.
+//Return it as a value relative to the estimated boot time, computed once. This
+//matters because kern.boottime is recomputed as (now - uptime) on every
+//wall-clock step, while the stored process start time is frozen at fork: a
+//boot-relative value read repeatedly would drift after an RTC change, so it is
+//cached to stay stable (and RTC-immune) for the whole process lifetime.
+
+//Estimated system boot time in microseconds since the epoch, 0 if unavailable.
+inline unsigned long long get_boot_time_us()
+{
+   struct ::timeval bt;
+   std::size_t len = sizeof(bt);
+   int mib[2] = { CTL_KERN, KERN_BOOTTIME };
+   if(0 != ::sysctl(mib, 2, &bt, &len, 0, 0)){
+      return 0u;
+   }
+   return static_cast<unsigned long long>(bt.tv_sec) * 1000000ull
+        + static_cast<unsigned long long>(bt.tv_usec);
+}
+
+//Absolute wall-clock process start time in microseconds since the epoch.
+inline unsigned long long get_process_start_time_us()
+{
+   #if defined(__APPLE__) || defined(__FreeBSD__)
+   struct ::kinfo_proc info;
+   std::size_t len = sizeof(info);
+   int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(::getpid()) };
+   if(0 != ::sysctl(mib, 4, &info, &len, 0, 0)){
+      return 0u;
+   }
+   #if defined(__APPLE__)
+   const struct ::timeval &tv = info.kp_proc.p_starttime;
+   #else //__FreeBSD__
+   const struct ::timeval &tv = info.ki_start;
+   #endif
+   return static_cast<unsigned long long>(tv.tv_sec) * 1000000ull
+        + static_cast<unsigned long long>(tv.tv_usec);
+   #elif defined(KERN_PROC2)
+   //NetBSD, and OpenBSD before 5.1
+   struct ::kinfo_proc2 info;
+   std::size_t len = sizeof(info);
+   int mib[6] = { CTL_KERN, KERN_PROC2, KERN_PROC_PID, static_cast<int>(::getpid())
+                , static_cast<int>(sizeof(info)), 1 };
+   if(0 != ::sysctl(mib, 6, &info, &len, 0, 0)){
+      return 0u;
+   }
+   return static_cast<unsigned long long>(info.p_ustart_sec) * 1000000ull
+        + static_cast<unsigned long long>(info.p_ustart_usec);
+   #else
+   //OpenBSD 5.1 renamed KERN_PROC2/kinfo_proc2 to KERN_PROC/kinfo_proc, keeping
+   //the six element mib and the p_ustart_* fields
+   struct ::kinfo_proc info;
+   std::size_t len = sizeof(info);
+   int mib[6] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(::getpid())
+                , static_cast<int>(sizeof(info)), 1 };
+   if(0 != ::sysctl(mib, 6, &info, &len, 0, 0)){
+      return 0u;
+   }
+   return static_cast<unsigned long long>(info.p_ustart_sec) * 1000000ull
+        + static_cast<unsigned long long>(info.p_ustart_usec);
+   #endif
+}
+
+inline unsigned long long compute_boot_relative_start_time_us()
+{
+   const unsigned long long start = get_process_start_time_us();
+   const unsigned long long boot  = get_boot_time_us();
+   return (boot && boot <= start) ? (start - boot) : start;
+}
+
+inline unsigned long long get_current_process_creation_time()
+{
+   static const unsigned long long creation_time = compute_boot_relative_start_time_us();
+   return creation_time;
+}
+
+#else
+
 inline unsigned long long get_current_process_creation_time()
 { return 0u; }
+
+#endif
 
 inline unsigned int get_num_cores()
 {
@@ -654,7 +826,7 @@ inline void thread_join(OS_thread_t thread)
 {
    int ret = pthread_join(thread, 0);
    (void)ret;
-   assert(0 == ret);
+   BOOST_ASSERT(0 == ret);
 }
 
 #endif   //#if defined (BOOST_INTERPROCESS_WINDOWS)
@@ -689,12 +861,12 @@ inline void thread_join( OS_thread_t thread)
 {
    {
       unsigned long ret = winapi::wait_for_single_object( thread.handle(), winapi::infinite_time );
-      assert(0 == ret);
+      BOOST_ASSERT(0 == ret);
       (void)ret;
    }
    {
       bool ret = winapi::close_handle(thread.handle());
-      assert(true == ret);
+      BOOST_ASSERT(true == ret);
       (void)ret;
    }
 }
@@ -732,12 +904,24 @@ class os_thread_func_ptr_deleter
    T *m_p;
 };
 
+inline void launch_thread_run(void *pv)
+{
+   os_thread_func_ptr_deleter<abstract_thread> pt( static_cast<abstract_thread *>( pv ) );
+   BOOST_INTERPROCESS_TRY{
+      pt->run();
+   }
+   BOOST_INTERPROCESS_CATCH(...){
+      //An exception must not leave the OS thread
+      //entry point (C or WinAPI frame)
+      std::abort();
+   } BOOST_INTERPROCESS_CATCH_END
+}
+
 #if defined(BOOST_INTERPROCESS_WINDOWS)
 
 inline boost::winapi::DWORD_ __stdcall launch_thread_routine(boost::winapi::LPVOID_ pv)
 {
-   os_thread_func_ptr_deleter<abstract_thread> pt( static_cast<abstract_thread *>( pv ) );
-   pt->run();
+   launch_thread_run(pv);
    return 0;
 }
 
@@ -747,8 +931,7 @@ extern "C" void * launch_thread_routine( void * pv );
 
 inline void * launch_thread_routine( void * pv )
 {
-   os_thread_func_ptr_deleter<abstract_thread> pt( static_cast<abstract_thread *>( pv ) );
-   pt->run();
+   launch_thread_run(pv);
    return 0;
 }
 

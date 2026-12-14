@@ -23,6 +23,7 @@
 
 #include <boost/intrusive/intrusive_fwd.hpp>
 #include <boost/intrusive/detail/workaround.hpp>
+#include <boost/intrusive/detail/mpl.hpp>
 #include <boost/intrusive/detail/assert.hpp>
 #include <boost/intrusive/detail/algo_type.hpp>
 #include <cstddef>
@@ -38,9 +39,11 @@ class common_slist_algorithms
    typedef typename NodeTraits::node            node;
    typedef typename NodeTraits::node_ptr        node_ptr;
    typedef typename NodeTraits::const_node_ptr  const_node_ptr;
+   typedef typename detail::ptr_cparam<node_ptr>::type        node_ptr_cparam;
+   typedef typename detail::ptr_cparam<const_node_ptr>::type  const_node_ptr_cparam;
    typedef NodeTraits                           node_traits;
 
-   static node_ptr get_previous_node(node_ptr p, node_ptr this_node)
+   static node_ptr get_previous_node(node_ptr p, BOOST_INTRUSIVE_CPARAM(node_ptr) this_node)
    {
       for( node_ptr p_next
          ; this_node != (p_next = NodeTraits::get_next(p))
@@ -52,16 +55,16 @@ class common_slist_algorithms
       return p;
    }
 
-   inline static void init(node_ptr this_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static void init(node_ptr this_node) BOOST_NOEXCEPT
    {  NodeTraits::set_next(this_node, node_ptr());  }
 
-   static bool unique(const_node_ptr this_node) BOOST_NOEXCEPT
+   static bool unique(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {
       node_ptr next = NodeTraits::get_next(this_node);
       return !next || next == this_node;
    }
 
-   inline static bool inited(const_node_ptr this_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bool inited(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {  return !NodeTraits::get_next(this_node); }
 
    inline static void unlink_after(node_ptr prev_node) BOOST_NOEXCEPT
@@ -70,7 +73,7 @@ class common_slist_algorithms
       NodeTraits::set_next(prev_node, NodeTraits::get_next(this_node));
    }
 
-   inline static void unlink_after(node_ptr prev_node, node_ptr last_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static void unlink_after(node_ptr prev_node, node_ptr last_node) BOOST_NOEXCEPT
    {  NodeTraits::set_next(prev_node, last_node);  }
 
    static void link_after(node_ptr prev_node, node_ptr this_node) BOOST_NOEXCEPT
@@ -167,7 +170,7 @@ class common_slist_algorithms
    //! <b>Complexity</b>: Linear
    //!
    //! <b>Throws</b>: Nothing.
-   static std::size_t distance(const_node_ptr f, const_node_ptr l) BOOST_NOEXCEPT
+   static std::size_t distance(BOOST_INTRUSIVE_CPARAM(const_node_ptr) f, BOOST_INTRUSIVE_CPARAM(const_node_ptr) l) BOOST_NOEXCEPT
    {
       const_node_ptr i(f);
       std::size_t result = 0;
@@ -221,30 +224,6 @@ class common_slist_algorithms
       node_ptr i = node_traits::get_next(bb);
       node_traits::set_next(bb, node_traits::get_next(i));
       disposer(i);
-   }
-
-   //! <b>Requires</b>: "disposer" must be an object function
-   //!   taking a node_ptr parameter and shouldn't throw.
-   //!
-   //! <b>Effects</b>: Unlinks all nodes reachable from p (but not p) and calls
-   //!   <tt>void disposer::operator()(node_ptr)</tt> for every node of the list
-   //!    where p is linked.
-   //!
-   //! <b>Complexity</b>: Linear to the number of element of the list.
-   //!
-   //! <b>Throws</b>: Nothing.
-   template<class Disposer>
-   static std::size_t detach_and_dispose(node_ptr p, Disposer disposer) BOOST_NOEXCEPT
-   {
-      std::size_t n = 0;
-      node_ptr i = node_traits::get_next(p);
-      while ( i != p || i != node_ptr() ) {
-         node_ptr to_erase(i);
-         i = node_traits::get_next(i);
-         disposer(to_erase);
-      }
-      node_traits::set_next(p, i);
-      return n;
    }
 };
 

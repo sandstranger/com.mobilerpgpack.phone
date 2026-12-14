@@ -38,7 +38,7 @@ namespace intrusive {
 template <class NodePtr>
 struct insert_commit_data_t
 {
-   inline insert_commit_data_t()
+   BOOST_INTRUSIVE_FORCEINLINE insert_commit_data_t()
       : link_left(false), node()
    {}
    bool     link_left;
@@ -67,7 +67,7 @@ struct bstree_node_checker
    struct return_type
       : public base_checker_t::return_type
    {
-      inline return_type()
+      BOOST_INTRUSIVE_FORCEINLINE return_type()
          : min_key_node_ptr(const_node_ptr()), max_key_node_ptr(const_node_ptr()), node_count(0)
       {}
 
@@ -76,7 +76,7 @@ struct bstree_node_checker
       size_t   node_count;
    };
 
-   inline bstree_node_checker(const NodePtrCompare& comp, ExtraChecker extra_checker)
+   BOOST_INTRUSIVE_FORCEINLINE bstree_node_checker(const NodePtrCompare& comp, ExtraChecker extra_checker)
       : base_checker_t(extra_checker), comp_(comp)
    {}
 
@@ -110,6 +110,7 @@ struct bstree_node_checker
 //!   leftmost node in the tree and the right pointer to the rightmost one.
 //!   This node is used to represent the end-iterator.
 //!
+//! @cond
 //!                                            +---------+
 //!       header------------------------------>|         |
 //!                                            |         |
@@ -142,6 +143,7 @@ struct bstree_node_checker
 //!                       |    A    |   |    C    |   |    E    |   |    G    |
 //!                       |         |   |         |   |         |   |         |
 //!                       +---------+   +---------+   +---------+   +---------+
+//! @endcond
 //!
 //! bstree_algorithms is configured with a NodeTraits class, which encapsulates the
 //! information about the node to be manipulated. NodeTraits must support the
@@ -176,7 +178,11 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    typedef NodeTraits                           node_traits;
    typedef typename NodeTraits::node_ptr        node_ptr;
    typedef typename NodeTraits::const_node_ptr  const_node_ptr;
-   typedef insert_commit_data_t<node_ptr>       insert_commit_data;
+   /// @cond
+   typedef typename detail::ptr_cparam<node_ptr>::type        node_ptr_cparam;
+   typedef typename detail::ptr_cparam<const_node_ptr>::type  const_node_ptr_cparam;
+   /// @endcond
+   typedef BOOST_INTRUSIVE_IMPDEF(insert_commit_data_t<node_ptr>) insert_commit_data;
    typedef data_for_rebalance_t<node_ptr>       data_for_rebalance;
 
    /// @cond
@@ -186,11 +192,11 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    template<class Disposer>
    struct dispose_subtree_disposer
    {
-      inline dispose_subtree_disposer(Disposer &disp, node_ptr subtree)
+      BOOST_INTRUSIVE_FORCEINLINE dispose_subtree_disposer(Disposer &disp, node_ptr subtree)
          : disposer_(&disp), subtree_(subtree)
       {}
 
-      inline void release()
+      BOOST_INTRUSIVE_FORCEINLINE void release()
       {  disposer_ = 0;  }
 
       inline ~dispose_subtree_disposer()
@@ -213,7 +219,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Constant time.
    //!
    //! <b>Throws</b>: Nothing.
-   inline static node_ptr begin_node(const_node_ptr header) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static node_ptr begin_node(BOOST_INTRUSIVE_CPARAM(const_node_ptr) header) BOOST_NOEXCEPT
    {  return node_traits::get_left(header);   }
 
    //! <b>Requires</b>: 'header' is the header node of a tree.
@@ -223,7 +229,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Constant time.
    //!
    //! <b>Throws</b>: Nothing.
-   inline static node_ptr end_node(const_node_ptr header) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static node_ptr end_node(BOOST_INTRUSIVE_CPARAM(const_node_ptr) header) BOOST_NOEXCEPT
    {  return detail::uncast(header);   }
 
    //! <b>Requires</b>: 'header' is the header node of a tree.
@@ -233,7 +239,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Constant time.
    //!
    //! <b>Throws</b>: Nothing.
-   inline static node_ptr root_node(const_node_ptr header) BOOST_NOEXCEPT
+   inline static node_ptr root_node(BOOST_INTRUSIVE_CPARAM(const_node_ptr) header) BOOST_NOEXCEPT
    {
       node_ptr p = node_traits::get_parent(header);
       return p ? p : detail::uncast(header);
@@ -247,7 +253,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Constant time.
    //!
    //! <b>Throws</b>: Nothing.
-   inline static bool unique(const_node_ptr n) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bool unique(BOOST_INTRUSIVE_CPARAM(const_node_ptr) n) BOOST_NOEXCEPT
    { return !NodeTraits::get_parent(n); }
 
    #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
@@ -258,7 +264,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Logarithmic.
    //!
    //! <b>Throws</b>: Nothing.
-   static node_ptr get_header(const_node_ptr n);
+   static node_ptr get_header(BOOST_INTRUSIVE_CPARAM(const_node_ptr) n);
    #endif
 
    //! <b>Requires</b>: node1 and node2 can't be header nodes
@@ -456,7 +462,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //!   new_node is not equivalent to node_to_be_replaced according to the
    //!   ordering rules. This function is faster than erasing and inserting
    //!   the node, since no rebalancing and comparison is needed. Experimental function
-   inline static void replace_node(node_ptr node_to_be_replaced, node_ptr new_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static void replace_node(node_ptr node_to_be_replaced, node_ptr new_node) BOOST_NOEXCEPT
    {
       replace_node(node_to_be_replaced, base_type::get_header(node_to_be_replaced), new_node);
    }
@@ -525,7 +531,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Average constant time.
    //!
    //! <b>Throws</b>: Nothing.
-   static node_ptr next_node(node_ptr n) BOOST_NOEXCEPT;
+   static node_ptr next_node(BOOST_INTRUSIVE_CPARAM(node_ptr) n) BOOST_NOEXCEPT;
 
    //! <b>Requires</b>: 'n' is a node from the tree except the leftmost node.
    //!
@@ -534,7 +540,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Average constant time.
    //!
    //! <b>Throws</b>: Nothing.
-   static node_ptr prev_node(node_ptr n) BOOST_NOEXCEPT;
+   static node_ptr prev_node(BOOST_INTRUSIVE_CPARAM(node_ptr) n) BOOST_NOEXCEPT;
 
    //! <b>Requires</b>: 'n' is a node of a tree but not the header.
    //!
@@ -543,7 +549,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Logarithmic to the size of the subtree.
    //!
    //! <b>Throws</b>: Nothing.
-   static node_ptr minimum(node_ptr n);
+   static node_ptr minimum(BOOST_INTRUSIVE_CPARAM(node_ptr) n);
 
    //! <b>Requires</b>: 'n' is a node of a tree but not the header.
    //!
@@ -552,7 +558,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Logarithmic to the size of the subtree.
    //!
    //! <b>Throws</b>: Nothing.
-   static node_ptr maximum(node_ptr n);
+   static node_ptr maximum(BOOST_INTRUSIVE_CPARAM(node_ptr) n);
    #endif
 
    //! <b>Requires</b>: 'n' must not be part of any tree.
@@ -576,7 +582,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Throws</b>: Nothing.
-   static bool inited(const_node_ptr n)
+   BOOST_INTRUSIVE_FORCEINLINE static bool inited(BOOST_INTRUSIVE_CPARAM(const_node_ptr) n)
    {
       return !NodeTraits::get_parent(n) &&
              !NodeTraits::get_left(n)   &&
@@ -671,7 +677,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Linear time.
    //!
    //! <b>Throws</b>: Nothing.
-   static std::size_t size(const_node_ptr header) BOOST_NOEXCEPT
+   static std::size_t size(BOOST_INTRUSIVE_CPARAM(const_node_ptr) header) BOOST_NOEXCEPT
    {
       node_ptr beg(begin_node(header));
       node_ptr end(end_node(header));
@@ -737,7 +743,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Throws</b>: Nothing.
-   static bool is_header(const_node_ptr p) BOOST_NOEXCEPT;
+   static bool is_header(BOOST_INTRUSIVE_CPARAM(const_node_ptr) p) BOOST_NOEXCEPT;
    #endif
 
    //! <b>Requires</b>: "header" must be the header node of a tree.
@@ -753,7 +759,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Throws</b>: If "comp" throws.
    template<class KeyType, class KeyNodePtrCompare>
    static node_ptr find
-      (const_node_ptr header, const KeyType &key, KeyNodePtrCompare comp)
+      (BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, const KeyType &key, KeyNodePtrCompare comp)
    {
       node_ptr end = detail::uncast(header);
       node_ptr y = lower_bound(header, key, comp);
@@ -783,7 +789,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Note</b>: Experimental function, the interface might change.
    template< class KeyType, class KeyNodePtrCompare>
    static std::pair<node_ptr, node_ptr> bounded_range
-      ( const_node_ptr header
+      ( BOOST_INTRUSIVE_CPARAM(const_node_ptr) header
       , const KeyType &lower_key
       , const KeyType &upper_key
       , KeyNodePtrCompare comp
@@ -850,7 +856,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Throws</b>: If "comp" throws.
    template<class KeyType, class KeyNodePtrCompare>
    static std::size_t count
-      (const_node_ptr header, const KeyType &key, KeyNodePtrCompare comp)
+      (BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, const KeyType &key, KeyNodePtrCompare comp)
    {
       std::pair<node_ptr, node_ptr> ret = equal_range(header, key, comp);
       std::size_t n = 0;
@@ -876,7 +882,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Throws</b>: If "comp" throws.
    template<class KeyType, class KeyNodePtrCompare>
    inline static std::pair<node_ptr, node_ptr> equal_range
-      (const_node_ptr header, const KeyType &key, KeyNodePtrCompare comp)
+      (BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, const KeyType &key, KeyNodePtrCompare comp)
    {
       return bounded_range(header, key, key, comp, true, true);
    }
@@ -896,7 +902,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Throws</b>: If "comp" throws.
    template<class KeyType, class KeyNodePtrCompare>
    static std::pair<node_ptr, node_ptr> lower_bound_range
-      (const_node_ptr header, const KeyType &key, KeyNodePtrCompare comp)
+      (BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, const KeyType &key, KeyNodePtrCompare comp)
    {
       node_ptr const lb(lower_bound(header, key, comp));
       std::pair<node_ptr, node_ptr> ret_ii(lb, lb);
@@ -920,7 +926,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Throws</b>: If "comp" throws.
    template<class KeyType, class KeyNodePtrCompare>
    inline static node_ptr lower_bound
-      (const_node_ptr header, const KeyType &key, KeyNodePtrCompare comp)
+      (BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, const KeyType &key, KeyNodePtrCompare comp)
    {
       return lower_bound_loop(NodeTraits::get_parent(header), detail::uncast(header), key, comp);
    }
@@ -938,9 +944,53 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Throws</b>: If "comp" throws.
    template<class KeyType, class KeyNodePtrCompare>
    inline static node_ptr upper_bound
-      (const_node_ptr header, const KeyType &key, KeyNodePtrCompare comp)
+      (BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, const KeyType &key, KeyNodePtrCompare comp)
    {
       return upper_bound_loop(NodeTraits::get_parent(header), detail::uncast(header), key, comp);
+   }
+
+   //! <b>Requires</b>: "header" must be the header node of a tree and "start" a node
+   //!   of that tree or "header". All nodes before "start" must be less than "key".
+   //!   KeyNodePtrCompare is a function object that induces a strict weak
+   //!   ordering compatible with the strict weak ordering used to create the
+   //!   the tree. KeyNodePtrCompare can compare KeyType with tree's node_ptrs.
+   //!
+   //! <b>Effects</b>: Returns a node_ptr to the first element that is
+   //!   not less than "key" according to "comp" or "header" if that element does
+   //!   not exist (the same result as lower_bound). The search starts at "start", not at the root.
+   //!
+   //! <b>Complexity</b>: Logarithmic. Few comparisons if the result is near "start".
+   //!   At most 2*height + 1 comparisons.
+   //!
+   //! <b>Throws</b>: If "comp" throws.
+   template<class KeyType, class KeyNodePtrCompare>
+   inline static node_ptr lower_bound_from
+      ( BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) start
+      , const KeyType &key, KeyNodePtrCompare comp)
+   {
+      return bound_from<false>(header, start, key, comp);
+   }
+
+   //! <b>Requires</b>: "header" must be the header node of a tree and "start" a node
+   //!   of that tree or "header". All nodes before "start" must not be greater than "key".
+   //!   KeyNodePtrCompare is a function object that induces a strict weak
+   //!   ordering compatible with the strict weak ordering used to create the
+   //!   the tree. KeyNodePtrCompare can compare KeyType with tree's node_ptrs.
+   //!
+   //! <b>Effects</b>: Returns a node_ptr to the first element that is greater
+   //!   than "key" according to "comp" or "header" if that element does not exist
+   //!   (the same result as upper_bound). The search starts at "start", not at the root.
+   //!
+   //! <b>Complexity</b>: Logarithmic. Few comparisons if the result is near "start".
+   //!   At most 2*height + 1 comparisons.
+   //!
+   //! <b>Throws</b>: If "comp" throws.
+   template<class KeyType, class KeyNodePtrCompare>
+   inline static node_ptr upper_bound_from
+      ( BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) start
+      , const KeyType &key, KeyNodePtrCompare comp)
+   {
+      return bound_from<true>(header, start, key, comp);
    }
 
    //! <b>Requires</b>: "header" must be the header node of a tree.
@@ -1089,7 +1139,8 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
       if(hint == header || comp(key, hint)){
          node_ptr prev(hint);
          //Previous value should be less than the key
-         if(hint == begin_node(header) || comp((prev = base_type::prev_node(hint)), key)){
+         if(hint == begin_node(header) ||
+            comp((prev = hint == header ? NodeTraits::get_right(header) : base_type::prev_node(hint)), key)){
             commit_data.link_left = unique(header) || !NodeTraits::get_left(hint);
             commit_data.node      = commit_data.link_left ? hint : prev;
             if(pdepth){
@@ -1374,11 +1425,8 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Throws</b>: Nothing.
    static void unlink(node_ptr n) BOOST_NOEXCEPT
    {
-      node_ptr x = NodeTraits::get_parent(n);
-      if(x){
-         while(!base_type::is_header(x))
-            x = NodeTraits::get_parent(x);
-         erase(x, n);
+      if(NodeTraits::get_parent(n)){
+         erase(base_type::get_header(n), n);
       }
    }
 
@@ -1455,7 +1503,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Note</b>: The method might not have effect when asserts are turned off (e.g., with NDEBUG).
    //!   Experimental function, interface might change in future versions.
    template<class Checker>
-   static void check(const_node_ptr header, Checker checker, typename Checker::return_type& checker_return)
+   static void check(BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, Checker checker, typename Checker::return_type& checker_return)
    {
       const_node_ptr root_node_ptr = NodeTraits::get_parent(header);
       if (!root_node_ptr){
@@ -1478,11 +1526,15 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
       }
    }
 
+   /// @cond
    protected:
+
+   //Some protected functions below take node pointers as BOOST_INTRUSIVE_CPARAM although they
+   //write nodes (condition 2 of detail::ptr_cparam): keep the callers as described there.
 
    template<class NodePtrCompare>
    static bool transfer_unique
-      (node_ptr header1, NodePtrCompare comp, node_ptr header2, node_ptr z, data_for_rebalance &info)
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) header1, NodePtrCompare comp, BOOST_INTRUSIVE_CPARAM(node_ptr) header2, BOOST_INTRUSIVE_CPARAM(node_ptr) z, data_for_rebalance &info)
    {
       insert_commit_data commit_data;
       bool const transferable = insert_unique_check(header1, z, comp, commit_data).second;
@@ -1495,7 +1547,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
 
    template<class NodePtrCompare>
    static void transfer_equal
-      (node_ptr header1, NodePtrCompare comp, node_ptr header2, node_ptr z, data_for_rebalance &info)
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) header1, NodePtrCompare comp, BOOST_INTRUSIVE_CPARAM(node_ptr) header2, BOOST_INTRUSIVE_CPARAM(node_ptr) z, data_for_rebalance &info)
    {
       insert_commit_data commit_data;
       insert_equal_upper_bound_check(header1, z, comp, commit_data);
@@ -1503,7 +1555,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
       insert_commit(header1, z, commit_data);
    }
 
-   static void erase(node_ptr header, node_ptr z, data_for_rebalance &info)
+   static void erase(BOOST_INTRUSIVE_CPARAM(node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) z, data_for_rebalance &info)
    {
       node_ptr y(z);
       node_ptr x;
@@ -1592,7 +1644,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Linear time.
    //!
    //! <b>Throws</b>: Nothing.
-   static std::size_t subtree_size(const_node_ptr subtree) BOOST_NOEXCEPT
+   static std::size_t subtree_size(BOOST_INTRUSIVE_CPARAM(const_node_ptr) subtree) BOOST_NOEXCEPT
    {
       std::size_t count = 0;
       if (subtree){
@@ -1635,7 +1687,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Throws</b>: Nothing.
-   inline static bool is_left_child(node_ptr p) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bool is_left_child(BOOST_INTRUSIVE_CPARAM(node_ptr) p) BOOST_NOEXCEPT
    {  return NodeTraits::get_left(NodeTraits::get_parent(p)) == p;  }
 
    //! <b>Requires</b>: p is a node of a tree.
@@ -1645,11 +1697,11 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Throws</b>: Nothing.
-   inline static bool is_right_child(node_ptr p) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bool is_right_child(BOOST_INTRUSIVE_CPARAM(node_ptr) p) BOOST_NOEXCEPT
    {  return NodeTraits::get_right(NodeTraits::get_parent(p)) == p;  }
 
    static void insert_before_check
-      (node_ptr header, node_ptr pos
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) pos
       , insert_commit_data &commit_data
          #ifndef BOOST_INTRUSIVE_DOXYGEN_INVOKED
          , std::size_t *pdepth = 0
@@ -1668,7 +1720,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    }
 
    static void push_back_check
-      (node_ptr header, insert_commit_data &commit_data
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) header, insert_commit_data &commit_data
          #ifndef BOOST_INTRUSIVE_DOXYGEN_INVOKED
          , std::size_t *pdepth = 0
          #endif
@@ -1683,7 +1735,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    }
 
    static void push_front_check
-      (node_ptr header, insert_commit_data &commit_data
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) header, insert_commit_data &commit_data
          #ifndef BOOST_INTRUSIVE_DOXYGEN_INVOKED
          , std::size_t *pdepth = 0
          #endif
@@ -1699,7 +1751,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
 
    template<class NodePtrCompare>
    static void insert_equal_check
-      (node_ptr header, node_ptr hint, node_ptr new_node, NodePtrCompare comp
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) hint, BOOST_INTRUSIVE_CPARAM(node_ptr) new_node, NodePtrCompare comp
       , insert_commit_data &commit_data
       /// @cond
       , std::size_t *pdepth = 0
@@ -1709,7 +1761,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
       if(hint == header || !comp(hint, new_node)){
          node_ptr prev(hint);
          if(hint == NodeTraits::get_left(header) ||
-            !comp(new_node, (prev = base_type::prev_node(hint)))){
+            !comp(new_node, (prev = hint == header ? NodeTraits::get_right(header) : base_type::prev_node(hint)))){
             bool link_left = unique(header) || !NodeTraits::get_left(hint);
             commit_data.link_left = link_left;
             commit_data.node = link_left ? hint : prev;
@@ -1728,44 +1780,50 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
 
    template<class NodePtrCompare>
    static void insert_equal_upper_bound_check
-      (node_ptr h, node_ptr new_node, NodePtrCompare comp, insert_commit_data & commit_data, std::size_t *pdepth = 0)
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) h, BOOST_INTRUSIVE_CPARAM(node_ptr) new_node, NodePtrCompare comp, insert_commit_data & commit_data, std::size_t *pdepth = 0)
    {
       std::size_t depth = 0;
       node_ptr y(h);
       node_ptr x(NodeTraits::get_parent(y));
 
+      //Empty tree: link as the left child of the header
+      bool link_left = true;
       while(x){
          ++depth;
          y = x;
-         x = comp(new_node, x) ?
-               NodeTraits::get_left(x) : NodeTraits::get_right(x);
+         //Save the result, as the last comparison decides the side of the insertion
+         link_left = comp(new_node, x);
+         x = link_left ? NodeTraits::get_left(x) : NodeTraits::get_right(x);
       }
       if(pdepth)  *pdepth = depth;
-      commit_data.link_left = (y == h) || comp(new_node, y);
+      commit_data.link_left = link_left;
       commit_data.node = y;
    }
 
    template<class NodePtrCompare>
    static void insert_equal_lower_bound_check
-      (node_ptr h, node_ptr new_node, NodePtrCompare comp, insert_commit_data & commit_data, std::size_t *pdepth = 0)
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) h, BOOST_INTRUSIVE_CPARAM(node_ptr) new_node, NodePtrCompare comp, insert_commit_data & commit_data, std::size_t *pdepth = 0)
    {
       std::size_t depth = 0;
       node_ptr y(h);
       node_ptr x(NodeTraits::get_parent(y));
 
+      //Empty tree: link as the left child of the header
+      bool link_left = true;
       while(x){
          ++depth;
          y = x;
-         x = !comp(x, new_node) ?
-               NodeTraits::get_left(x) : NodeTraits::get_right(x);
+         //Save the result, as the last comparison decides the side of the insertion
+         link_left = !comp(x, new_node);
+         x = link_left ? NodeTraits::get_left(x) : NodeTraits::get_right(x);
       }
       if(pdepth)  *pdepth = depth;
-      commit_data.link_left = (y == h) || !comp(y, new_node);
+      commit_data.link_left = link_left;
       commit_data.node = y;
    }
 
    static void insert_commit
-      (node_ptr header, node_ptr new_node, const insert_commit_data &commit_data) BOOST_NOEXCEPT
+      (BOOST_INTRUSIVE_CPARAM(node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) new_node, const insert_commit_data &commit_data) BOOST_NOEXCEPT
    {
       //Check if commit_data has not been initialized by a insert_unique_check call.
       BOOST_INTRUSIVE_INVARIANT_ASSERT(commit_data.node != node_ptr());
@@ -1791,7 +1849,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    }
 
    //Fix header and own's parent data when replacing x with own, providing own's old data with parent
-   static void set_child(node_ptr header, node_ptr new_child, node_ptr new_parent, const bool link_left) BOOST_NOEXCEPT
+   static void set_child(BOOST_INTRUSIVE_CPARAM(node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) new_child, BOOST_INTRUSIVE_CPARAM(node_ptr) new_parent, const bool link_left) BOOST_NOEXCEPT
    {
       if(new_parent == header)
          NodeTraits::set_parent(header, new_child);
@@ -1802,7 +1860,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    }
 
    // rotate p to left (no header and p's parent fixup)
-   static void rotate_left_no_parent_fix(node_ptr p, node_ptr p_right) BOOST_NOEXCEPT
+   static void rotate_left_no_parent_fix(BOOST_INTRUSIVE_CPARAM(node_ptr) p, BOOST_INTRUSIVE_CPARAM(node_ptr) p_right) BOOST_NOEXCEPT
    {
       node_ptr p_right_left(NodeTraits::get_left(p_right));
       NodeTraits::set_right(p, p_right_left);
@@ -1814,7 +1872,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    }
 
    // rotate p to left (with header and p's parent fixup)
-   static void rotate_left(node_ptr p, node_ptr p_right, node_ptr p_parent, node_ptr header) BOOST_NOEXCEPT
+   static void rotate_left(BOOST_INTRUSIVE_CPARAM(node_ptr) p, BOOST_INTRUSIVE_CPARAM(node_ptr) p_right, BOOST_INTRUSIVE_CPARAM(node_ptr) p_parent, BOOST_INTRUSIVE_CPARAM(node_ptr) header) BOOST_NOEXCEPT
    {
       const bool p_was_left(NodeTraits::get_left(p_parent) == p);
       rotate_left_no_parent_fix(p, p_right);
@@ -1823,7 +1881,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    }
 
    // rotate p to right (no header and p's parent fixup)
-   static void rotate_right_no_parent_fix(node_ptr p, node_ptr p_left) BOOST_NOEXCEPT
+   static void rotate_right_no_parent_fix(BOOST_INTRUSIVE_CPARAM(node_ptr) p, BOOST_INTRUSIVE_CPARAM(node_ptr) p_left) BOOST_NOEXCEPT
    {
       node_ptr p_left_right(NodeTraits::get_right(p_left));
       NodeTraits::set_left(p, p_left_right);
@@ -1835,7 +1893,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
    }
 
    // rotate p to right (with header and p's parent fixup)
-   static void rotate_right(node_ptr p, node_ptr p_left, node_ptr p_parent, node_ptr header) BOOST_NOEXCEPT
+   static void rotate_right(BOOST_INTRUSIVE_CPARAM(node_ptr) p, BOOST_INTRUSIVE_CPARAM(node_ptr) p_left, BOOST_INTRUSIVE_CPARAM(node_ptr) p_parent, BOOST_INTRUSIVE_CPARAM(node_ptr) header) BOOST_NOEXCEPT
    {
       const bool p_was_left(NodeTraits::get_left(p_parent) == p);
       rotate_right_no_parent_fix(p, p_left);
@@ -1909,28 +1967,6 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
       }
    }
 
-   //! <b>Requires</b>: "n" must be a node inserted in a tree.
-   //!
-   //! <b>Effects</b>: Returns a pointer to the header node of the tree.
-   //!
-   //! <b>Complexity</b>: Logarithmic.
-   //!
-   //! <b>Throws</b>: Nothing.
-   static node_ptr get_root(node_ptr n) BOOST_NOEXCEPT
-   {
-      BOOST_INTRUSIVE_INVARIANT_ASSERT((!inited(n)));
-      node_ptr x = NodeTraits::get_parent(n);
-      if(x){
-         while(!base_type::is_header(x)){
-            x = NodeTraits::get_parent(x);
-         }
-         return x;
-      }
-      else{
-         return n;
-      }
-   }
-
    template <class Cloner, class Disposer>
    static node_ptr clone_subtree
       (const_node_ptr source_parent, node_ptr target_parent
@@ -1938,10 +1974,11 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
       , node_ptr &leftmost_out, node_ptr &rightmost_out
       )
    {
-      node_ptr target_sub_root = target_parent;
+      node_ptr target_sub_root = node_ptr();
       node_ptr source_root = NodeTraits::get_parent(source_parent);
       if(!source_root){
-         leftmost_out = rightmost_out = source_root;
+         //Empty source: no root, leftmost and rightmost are the header
+         leftmost_out = rightmost_out = target_parent;
       }
       else{
          //We'll calculate leftmost and rightmost nodes while iterating
@@ -1971,8 +2008,8 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
                //Insert left
                NodeTraits::set_parent(insertion_point, temp);
                NodeTraits::set_left  (temp, insertion_point);
-               //Update leftmost
-               if(rightmost == target_sub_root)
+               //Update leftmost only if the parent was the current leftmost
+               if(leftmost == temp)
                   leftmost = insertion_point;
             }
             //Then clone right nodes
@@ -1987,8 +2024,9 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
                //Insert right
                NodeTraits::set_parent(insertion_point, temp);
                NodeTraits::set_right (temp, insertion_point);
-               //Update rightmost
-               rightmost = insertion_point;
+               //Update rightmost only if the parent was the current rightmost
+               if(rightmost == temp)
+                  rightmost = insertion_point;
             }
             //If not, go up
             else if(current == source_root){
@@ -2019,13 +2057,13 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
          }
          else {
             save = NodeTraits::get_right(x);
-            init(x);
             disposer(x);
          }
          x = save;
       }
    }
 
+   protected:
    template<class KeyType, class KeyNodePtrCompare>
    static node_ptr lower_bound_loop
       (node_ptr x, node_ptr y, const KeyType &key, KeyNodePtrCompare comp)
@@ -2058,8 +2096,41 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
       return y;
    }
 
+   //Implementation of lower_bound_from (Upper is false) and upper_bound_from (Upper is true).
+   //A node is after "key" if comp(key, node) (Upper is true) or if !comp(node, key) (Upper is false).
+   template<bool Upper, class KeyType, class KeyNodePtrCompare>
+   static node_ptr bound_from
+      ( BOOST_INTRUSIVE_CPARAM(const_node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) start
+      , const KeyType &key, KeyNodePtrCompare comp)
+   {
+      //Precondition: the node before start is not after key (then no node before start is after key)
+      BOOST_INTRUSIVE_INVARIANT_ASSERT
+         ( start == begin_node(header) ||
+           (Upper ? !comp(key, base_type::prev_node(start)) : comp(base_type::prev_node(start), key)) );
+      if(start == header || (Upper ? comp(key, start) : !comp(start, key)))
+         return start;
+      //"a" is not after key: the result is in the right subtree of "a" or it is
+      //the first ancestor "y" that is after the subtree of "a".
+      node_ptr a(start), y;
+      for(;;){
+         node_ptr x(a), p(NodeTraits::get_parent(a));
+         while(p != header && x == NodeTraits::get_right(p)){
+            x = p;
+            p = NodeTraits::get_parent(p);
+         }
+         if(p == header || (Upper ? comp(key, p) : !comp(p, key))){
+            y = p;
+            break;
+         }
+         a = p;
+      }
+      return Upper ? upper_bound_loop(NodeTraits::get_right(a), y, key, comp)
+                   : lower_bound_loop(NodeTraits::get_right(a), y, key, comp);
+   }
+
+   private:
    template<class Checker>
-   static void check_subtree(const_node_ptr n, Checker checker, typename Checker::return_type& check_return)
+   static void check_subtree(BOOST_INTRUSIVE_CPARAM(const_node_ptr) n, Checker checker, typename Checker::return_type& check_return)
    {
       const_node_ptr left = NodeTraits::get_left(n);
       const_node_ptr right = NodeTraits::get_right(n);
@@ -2077,6 +2148,7 @@ class bstree_algorithms : public bstree_algorithms_base<NodeTraits>
       }
       checker(n, check_return_left, check_return_right, check_return);
    }
+   /// @endcond
 };
 
 /// @cond

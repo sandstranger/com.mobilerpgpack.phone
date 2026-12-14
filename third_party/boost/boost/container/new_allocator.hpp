@@ -65,20 +65,18 @@ class new_allocator<void>
 
    //!Default constructor
    //!Never throws
-   new_allocator() BOOST_NOEXCEPT_OR_NOTHROW
-   {}
+   BOOST_CONTAINER_DEFAULTED_DEFAULT_CTOR(new_allocator() BOOST_NOEXCEPT_OR_NOTHROW, {})
 
-   //!Constructor from other new_allocator.
+   //Implicit copy operations and destructor: keeps the allocator trivially copyable (passed in registers)
+   #if defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
+   //!Trivial copy constructor from other new_allocator.
    //!Never throws
-   new_allocator(const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW
-   {}
+   new_allocator(const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW = default;
 
-   //!Copy assignment operator from other new_allocator.
+   //!Trivial copy assignment operator from other new_allocator.
    //!Never throws
-   new_allocator& operator=(const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW
-   {
-       return *this;
-   }
+   new_allocator& operator=(const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW = default;
+   #endif
 
    //!Constructor from related new_allocator.
    //!Never throws
@@ -133,18 +131,18 @@ class new_allocator
 
    //!Default constructor
    //!Never throws
-   inline new_allocator() BOOST_NOEXCEPT_OR_NOTHROW
-   {}
+   BOOST_CONTAINER_DEFAULTED_DEFAULT_CTOR(inline new_allocator() BOOST_NOEXCEPT_OR_NOTHROW, {})
 
-   //!Constructor from other new_allocator.
+   //Implicit copy operations and destructor: keeps the allocator trivially copyable (passed in registers)
+   #if defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
+   //!Trivial copy constructor from other new_allocator.
    //!Never throws
-   inline new_allocator(const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW
-   {}
+   new_allocator(const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW = default;
 
-   //!Copy assignment operator from other new_allocator.
+   //!Trivial copy assignment operator from other new_allocator.
    //!Never throws
-   inline new_allocator& operator=(const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW
-   {  return *this;  }
+   new_allocator& operator=(const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW = default;
+   #endif
 
    //!Constructor from related new_allocator.
    //!Never throws
@@ -190,6 +188,16 @@ class new_allocator
    inline friend bool operator!=(const new_allocator &, const new_allocator &) BOOST_NOEXCEPT_OR_NOTHROW
    {  return false;   }
 };
+
+template<class T1, class T2>
+BOOST_CONTAINER_NODISCARD
+inline bool operator==(const new_allocator<T1> &, const new_allocator<T2> &) BOOST_NOEXCEPT_OR_NOTHROW
+{  return true;   }
+
+template<class T1, class T2>
+BOOST_CONTAINER_NODISCARD
+inline bool operator!=(const new_allocator<T1> &, const new_allocator<T2> &) BOOST_NOEXCEPT_OR_NOTHROW
+{  return false;   }
 
 }  //namespace container {
 }  //namespace boost {

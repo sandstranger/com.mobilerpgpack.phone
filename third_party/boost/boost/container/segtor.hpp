@@ -36,8 +36,9 @@ namespace container {
 //! pop_front, or emplace_front.
 //!
 //! \tparam T The type of object that is stored in the segtor
-//! \tparam Allocator The allocator used for all internal memory management, use void
-//!   for the default allocator
+//! \tparam Allocator The allocator used for all internal memory management. Use void
+//!   for the default allocator. An allocator whose \c value_type is \c void
+//!   is rebound to \c T.
 //! \tparam Options A type produced from \c boost::container::segtor_options.
 template <class T, class Allocator = void, class Options = void>
 #else
@@ -48,6 +49,13 @@ class segtor : public deque_impl<T, Allocator, true, Options>
 #ifndef BOOST_CONTAINER_DOXYGEN_INVOKED
    BOOST_COPYABLE_AND_MOVABLE(segtor)
    typedef deque_impl<T, Allocator, true, Options> base_type;
+
+   //segtor has no front operations: make them private
+   using base_type::emplace_front;
+   using base_type::push_front;
+   using base_type::pop_front;
+   using base_type::reserve_front;
+   using base_type::front_capacity;
 #endif
 
    public:
@@ -251,10 +259,12 @@ class segtor : public deque_impl<T, Allocator, true, Options>
    //!                 Moves x's resources to *this if a == allocator_type().
    //!                 Otherwise copies values from x to *this.
    //!
-   //! <b>Throws</b>: If allocation or T's copy constructor throws.
+   //! <b>Throws</b>: Nothing if allocator_traits_type::is_always_equal::value is true.
+   //!   Otherwise, if allocation or T's copy constructor throws.
    //!
    //! <b>Complexity</b>: Constant if a == x.get_allocator(), linear otherwise.
    segtor(BOOST_RV_REF(segtor) x, const BOOST_CONTAINER_DOC1ST(allocator_type, typename dtl::type_identity<allocator_type>::type)& a)
+      BOOST_NOEXCEPT_IF(boost::container::allocator_traits<allocator_type>::is_always_equal::value)
       : base_type(boost::move(static_cast<base_type&>(x)), a)
    {}
 
@@ -336,8 +346,8 @@ class segtor : public deque_impl<T, Allocator, true, Options>
       this->reserve_back(n);
    }
 
-   //! <b>Effects</b>: Returns the number of elements that can be inserted
-   //!   at the back without allocating additional memory.
+   //! <b>Effects</b>: Returns size() plus the number of elements that can be
+   //!   inserted at the back without allocating additional memory.
    //!
    //! <b>Throws</b>: Nothing.
    //!
@@ -717,23 +727,25 @@ class segtor : public deque_impl<T, Allocator, true, Options>
 
    //! <b>Effects</b>: Erases the element at p.
    //!
-   //! <b>Throws</b>: Nothing.
+   //! <b>Throws</b>: Nothing unless the move assignment of T throws.
    //!
    //! <b>Complexity</b>: Linear to the elements between pos and the
    //!   last element (if pos is near the end) or the first element
    //!   if (pos is near the beginning).
    //!   Constant if pos is the first or the last element.
-   iterator erase(const_iterator p) BOOST_NOEXCEPT_OR_NOTHROW;
+   iterator erase(const_iterator p)
+      BOOST_NOEXCEPT_IF(dtl::is_nothrow_move_assignable<value_type>::value);
 
    //! <b>Effects</b>: Erases the elements pointed by [first, last).
    //!
-   //! <b>Throws</b>: Nothing.
+   //! <b>Throws</b>: Nothing unless the move assignment of T throws.
    //!
    //! <b>Complexity</b>: Linear to the distance between first and
    //!   last plus the elements between pos and the
    //!   last element (if pos is near the end) or the first element
    //!   if (pos is near the beginning).
-   iterator erase(const_iterator first, const_iterator last) BOOST_NOEXCEPT_OR_NOTHROW;
+   iterator erase(const_iterator first, const_iterator last)
+      BOOST_NOEXCEPT_IF(dtl::is_nothrow_move_assignable<value_type>::value);
 
    //! <b>Effects</b>: Inserts a copy of x at the end of the container.
    //!

@@ -29,7 +29,12 @@
 #include <boost/asio/error.hpp>
 
 #if defined(BOOST_ASIO_HAS_THREAD_SANITIZER)
-# include <sanitizer/tsan_interface.h>
+# if defined(BOOST_ASIO_HAS_SANITIZER_TSAN_INTERFACE)
+#  include <sanitizer/tsan_interface.h>
+# else // defined(BOOST_ASIO_HAS_SANITIZER_TSAN_INTERFACE)
+extern "C" void __tsan_acquire(void* addr);
+extern "C" void __tsan_release(void* addr);
+# endif // defined(BOOST_ASIO_HAS_SANITIZER_TSAN_INTERFACE)
 #endif // defined(BOOST_ASIO_HAS_THREAD_SANITIZER)
 
 #include <boost/asio/detail/push_options.hpp>
@@ -841,15 +846,21 @@ void io_uring_service::init_ring()
     boost::asio::detail::throw_error(ec, "eventfd");
   }
 
-  int result = ::io_uring_register_eventfd(&rings_[0].ring_, event_fd_);
-  if (result < 0)
+  // Operations may be started on any ring, so every ring must signal the
+  // eventfd when it has completions.
+  for (std::size_t i = 0; i < rings_.size(); ++i)
   {
-    ::close(event_fd_);
-    for (std::size_t i = 0; i < rings_.size(); ++i)
-      ::io_uring_queue_exit(&rings_[i].ring_);
-    boost::system::error_code ec(-result,
-        boost::asio::error::get_system_category());
-    boost::asio::detail::throw_error(ec, "io_uring_queue_init");
+    int result = ::io_uring_register_eventfd(&rings_[i].ring_, event_fd_);
+    if (result < 0)
+    {
+      ::close(event_fd_);
+      event_fd_ = -1;
+      for (std::size_t j = 0; j < rings_.size(); ++j)
+        ::io_uring_queue_exit(&rings_[j].ring_);
+      boost::system::error_code ec(-result,
+          boost::asio::error::get_system_category());
+      boost::asio::detail::throw_error(ec, "io_uring_register_eventfd");
+    }
   }
 #endif // !defined(BOOST_ASIO_HAS_IO_URING_AS_DEFAULT)
 }
@@ -884,14 +895,29 @@ public:
 
     op_queue<operation> ops;
     o->service_->run(0, ops);
+
+    // A run reaps a limited batch of completions, and the read above has
+    // consumed the eventfd. Signal it again so that the reactor comes back
+    // for any completions that remain.
+    for (std::size_t i = 0; i < o->service_->rings_.size(); ++i)
+    {
+      if (::io_uring_cq_ready(&o->service_->rings_[i].ring_) > 0)
+      {
+        uint64_t counter(1UL);
+        int result = ::write(o->service_->event_fd_,
+            &counter, sizeof(uint64_t));
+        (void)result;
+        break;
+      }
+    }
+
     o->service_->scheduler_.post_deferred_completions(ops);
 
     return not_done;
   }
 
   static void do_complete(void* /*owner*/, operation* base,
-      const boost::system::error_code& /*ec*/,
-      std::size_t /*bytes_transferred*/)
+      int /*error_value*/, std::size_t /*bytes_transferred*/)
   {
     event_fd_read_op* o(static_cast<event_fd_read_op*>(base));
     delete o;
@@ -1090,7 +1116,7 @@ io_uring_service::submit_sqes_op::submit_sqes_op(
 }
 
 void io_uring_service::submit_sqes_op::do_complete(void* owner, operation* base,
-    const boost::system::error_code& /*ec*/, std::size_t /*bytes_transferred*/)
+    int /*error_value*/, std::size_t /*bytes_transferred*/)
 {
   if (owner)
   {
@@ -1234,7 +1260,7 @@ operation* io_uring_service::io_queue::perform_io(int result)
 }
 
 void io_uring_service::io_queue::do_complete(void* owner, operation* base,
-    const boost::system::error_code& ec, std::size_t bytes_transferred)
+    int /*error_value*/, std::size_t bytes_transferred)
 {
   if (owner)
   {
@@ -1242,7 +1268,7 @@ void io_uring_service::io_queue::do_complete(void* owner, operation* base,
     int result = static_cast<int>(bytes_transferred);
     if (operation* op = io_q->perform_io(result))
     {
-      op->complete(owner, ec, 0);
+      op->complete(owner, 0, 0);
     }
   }
 }

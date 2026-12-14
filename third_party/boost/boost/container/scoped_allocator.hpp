@@ -121,6 +121,21 @@ inline const typename outermost_allocator<Allocator>::type &
 
 namespace dtl {
 
+//scoped_allocator_adaptor::destroy calls OUTERMOST_ALLOC_TRAITS(*this)::destroy
+#if !defined(BOOST_NO_CXX11_VARIADIC_TEMPLATES)
+template <typename OuterAlloc, typename ...InnerAllocs, class T>
+struct allocator_destroy_is_destructor<scoped_allocator_adaptor<OuterAlloc, InnerAllocs...>, T>
+#else
+template <typename OuterAlloc, BOOST_MOVE_CLASS9, class T>
+struct allocator_destroy_is_destructor<scoped_allocator_adaptor<OuterAlloc, BOOST_MOVE_TARG9>, T>
+#endif
+   : allocator_destroy_is_destructor<typename outermost_allocator<OuterAlloc>::type, T>
+{};
+
+}  //namespace dtl {
+
+namespace dtl {
+
 #if !defined(BOOST_NO_CXX11_VARIADIC_TEMPLATES)
 
 template <typename OuterAlloc, class ...InnerAllocs>
@@ -159,8 +174,9 @@ class scoped_allocator_adaptor_base
       inner_allocator_type::is_always_equal::value
       > is_always_equal;
 
-   inline scoped_allocator_adaptor_base()
-      {}
+   //Defaulted: keeps the adaptor trivially default constructible
+   BOOST_CONTAINER_DEFAULTED_DEFAULT_CTOR(inline scoped_allocator_adaptor_base()
+      , : outer_allocator_type() BOOST_MOVE_I m_inner() {})
 
    template <class OuterA2>
    inline scoped_allocator_adaptor_base(BOOST_FWD_REF(OuterA2) outerAlloc, const InnerAllocs &...args)
@@ -168,15 +184,24 @@ class scoped_allocator_adaptor_base
       , m_inner(args...)
       {}
 
+   //Defaulted: keeps the adaptor trivially copyable (passed in registers)
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_FUNCTIONS)
+   inline scoped_allocator_adaptor_base(const scoped_allocator_adaptor_base& other) = default;
+   #else
    inline scoped_allocator_adaptor_base(const scoped_allocator_adaptor_base& other)
       : outer_allocator_type(other.outer_allocator())
       , m_inner(other.inner_allocator())
       {}
+   #endif
 
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_MOVES)
+   inline scoped_allocator_adaptor_base(scoped_allocator_adaptor_base&& other) = default;
+   #else
    inline scoped_allocator_adaptor_base(BOOST_RV_REF(scoped_allocator_adaptor_base) other)
       : outer_allocator_type(::boost::move(other.outer_allocator()))
       , m_inner(::boost::move(other.inner_allocator()))
       {}
+   #endif
 
    template <class OuterA2>
    inline scoped_allocator_adaptor_base
@@ -207,6 +232,10 @@ class scoped_allocator_adaptor_base
 
    public:
 
+   //Defaulted: keeps the adaptor trivially copyable (passed in registers)
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_FUNCTIONS)
+   inline scoped_allocator_adaptor_base &operator=(const scoped_allocator_adaptor_base& other) = default;
+   #else
    inline scoped_allocator_adaptor_base &operator=
       (BOOST_COPY_ASSIGN_REF(scoped_allocator_adaptor_base) other)
    {
@@ -214,13 +243,18 @@ class scoped_allocator_adaptor_base
       m_inner = other.inner_allocator();
       return *this;
    }
+   #endif
 
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_MOVES)
+   inline scoped_allocator_adaptor_base &operator=(scoped_allocator_adaptor_base&& other) = default;
+   #else
    inline scoped_allocator_adaptor_base &operator=(BOOST_RV_REF(scoped_allocator_adaptor_base) other)
    {
       outer_allocator_type::operator=(boost::move(other.outer_allocator()));
       m_inner = ::boost::move(other.inner_allocator());
       return *this;
    }
+   #endif
 
    inline void swap(scoped_allocator_adaptor_base &r)
    {
@@ -302,7 +336,8 @@ class scoped_allocator_adaptor_base<OuterAlloc, true, BOOST_MOVE_TARG##N>\
       inner_allocator_type::is_always_equal::value\
       > is_always_equal;\
    \
-   inline scoped_allocator_adaptor_base(){}\
+   BOOST_CONTAINER_DEFAULTED_DEFAULT_CTOR(inline scoped_allocator_adaptor_base()\
+      , : outer_allocator_type() BOOST_MOVE_I m_inner() {})\
    \
    template <class OuterA2>\
    inline scoped_allocator_adaptor_base(BOOST_FWD_REF(OuterA2) outerAlloc, BOOST_MOVE_CREF##N)\
@@ -438,21 +473,30 @@ class scoped_allocator_adaptor_base< OuterAlloc BOOST_CONTAINER_SCOPEDALLOC_DUMM
    typedef typename outer_traits_type::
       is_always_equal                           is_always_equal;
 
-   inline scoped_allocator_adaptor_base()
-      {}
+   //Defaulted: keeps the adaptor trivially default constructible
+   BOOST_CONTAINER_DEFAULTED_DEFAULT_CTOR(inline scoped_allocator_adaptor_base(), : outer_allocator_type() {})
 
    template <class OuterA2>
    inline scoped_allocator_adaptor_base(BOOST_FWD_REF(OuterA2) outerAlloc)
       : outer_allocator_type(::boost::forward<OuterA2>(outerAlloc))
       {}
 
+   //Defaulted: keeps the adaptor trivially copyable (passed in registers)
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_FUNCTIONS)
+   inline scoped_allocator_adaptor_base(const scoped_allocator_adaptor_base& other) = default;
+   #else
    inline scoped_allocator_adaptor_base(const scoped_allocator_adaptor_base& other)
       : outer_allocator_type(other.outer_allocator())
       {}
+   #endif
 
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_MOVES)
+   inline scoped_allocator_adaptor_base(scoped_allocator_adaptor_base&& other) = default;
+   #else
    inline scoped_allocator_adaptor_base(BOOST_RV_REF(scoped_allocator_adaptor_base) other)
       : outer_allocator_type(::boost::move(other.outer_allocator()))
       {}
+   #endif
 
    template <class OuterA2>
    inline scoped_allocator_adaptor_base
@@ -475,17 +519,26 @@ class scoped_allocator_adaptor_base< OuterAlloc BOOST_CONTAINER_SCOPEDALLOC_DUMM
       {}
 
    public:
+   //Defaulted: keeps the adaptor trivially copyable (passed in registers)
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_FUNCTIONS)
+   inline scoped_allocator_adaptor_base &operator=(const scoped_allocator_adaptor_base& other) = default;
+   #else
    inline scoped_allocator_adaptor_base &operator=(BOOST_COPY_ASSIGN_REF(scoped_allocator_adaptor_base) other)
    {
       outer_allocator_type::operator=(other.outer_allocator());
       return *this;
    }
+   #endif
 
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_MOVES)
+   inline scoped_allocator_adaptor_base &operator=(scoped_allocator_adaptor_base&& other) = default;
+   #else
    inline scoped_allocator_adaptor_base &operator=(BOOST_RV_REF(scoped_allocator_adaptor_base) other)
    {
       outer_allocator_type::operator=(boost::move(other.outer_allocator()));
       return *this;
    }
+   #endif
 
    inline void swap(scoped_allocator_adaptor_base &r)
    {
@@ -639,23 +692,31 @@ class scoped_allocator_adaptor
 
    //! <b>Effects</b>: value-initializes the OuterAlloc base class
    //! and the inner allocator object.
-   inline scoped_allocator_adaptor()
-      {}
+   BOOST_CONTAINER_DEFAULTED_DEFAULT_CTOR(inline scoped_allocator_adaptor(), : base_type() {})
 
-   inline ~scoped_allocator_adaptor()
-      {}
+   //Implicit destructor: keeps the adaptor trivially copyable (passed in registers)
 
    //! <b>Effects</b>: initializes each allocator within the adaptor with
    //! the corresponding allocator from other.
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_FUNCTIONS) || defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
+   //Defaulted: keeps the adaptor trivially copyable (passed in registers)
+   inline scoped_allocator_adaptor(const scoped_allocator_adaptor& other) = default;
+   #else
    inline scoped_allocator_adaptor(const scoped_allocator_adaptor& other)
       : base_type(other.base())
       {}
+   #endif
 
    //! <b>Effects</b>: move constructs each allocator within the adaptor with
    //! the corresponding allocator from other.
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_MOVES) || defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
+   //Defaulted: keeps the adaptor trivially copyable (passed in registers)
+   inline scoped_allocator_adaptor(scoped_allocator_adaptor&& other) = default;
+   #else
    inline scoped_allocator_adaptor(BOOST_RV_REF(scoped_allocator_adaptor) other)
       : base_type(::boost::move(other.base()))
       {}
+   #endif
 
    #if !defined(BOOST_NO_CXX11_VARIADIC_TEMPLATES) || defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
 
@@ -699,11 +760,20 @@ class scoped_allocator_adaptor
       : base_type(::boost::move(other.base()))
       {}
 
+   //Defaulted: keeps the adaptor trivially copyable (passed in registers)
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_FUNCTIONS) || defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
+   inline scoped_allocator_adaptor &operator=(const scoped_allocator_adaptor& other) = default;
+   #else
    inline scoped_allocator_adaptor &operator=(BOOST_COPY_ASSIGN_REF(scoped_allocator_adaptor) other)
    {  return static_cast<scoped_allocator_adaptor&>(base_type::operator=(static_cast<const base_type &>(other))); }
+   #endif
 
+   #if !defined(BOOST_NO_CXX11_DEFAULTED_MOVES) || defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
+   inline scoped_allocator_adaptor &operator=(scoped_allocator_adaptor&& other) = default;
+   #else
    inline scoped_allocator_adaptor &operator=(BOOST_RV_REF(scoped_allocator_adaptor) other)
    {  return static_cast<scoped_allocator_adaptor&>(base_type::operator=(boost::move(other.base()))); }
+   #endif
 
    #ifdef BOOST_CONTAINER_DOXYGEN_INVOKED
    //! <b>Effects</b>: swaps *this with r.
@@ -740,8 +810,11 @@ class scoped_allocator_adaptor
 
    //! <b>Effects</b>:
    //!   calls <code>OUTERMOST_ALLOC_TRAITS(*this):: destroy(OUTERMOST(*this), p)</code>.
+   //!
+   //! <b>Throws</b>: If that call throws. It is noexcept if that call is noexcept.
    template <class T>
-   inline void destroy(T* p) BOOST_NOEXCEPT_OR_NOTHROW
+   inline void destroy(T* p)
+      BOOST_NOEXCEPT_IF((dtl::is_nothrow_allocator_destroy<typename outermost_allocator<OuterAlloc>::type, T>::value))
    {
       allocator_traits<typename outermost_allocator<OuterAlloc>::type>
          ::destroy(get_outermost_allocator(this->outer_allocator()), p);

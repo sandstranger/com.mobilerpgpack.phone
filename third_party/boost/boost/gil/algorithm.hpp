@@ -143,30 +143,24 @@ namespace std {
 template<typename T, typename CS>
 BOOST_FORCEINLINE
 auto copy(
-    boost::gil::pixel<T, CS>* first,
-    boost::gil::pixel<T, CS>* last,
+    boost::gil::pixel<T, CS> const* first,
+    boost::gil::pixel<T, CS> const* last,
     boost::gil::pixel<T, CS>* dst)
     ->  boost::gil::pixel<T, CS>*
 {
-    auto p = std::copy((unsigned char*)first, (unsigned char*)last, (unsigned char*)dst);
+    auto p = std::copy(
+        reinterpret_cast<unsigned char const*>(first),
+        reinterpret_cast<unsigned char const*>(last),
+        reinterpret_cast<unsigned char*>(dst));
     return reinterpret_cast<boost::gil::pixel<T, CS>*>(p);
 }
 
-/// \ingroup STLOptimizations
-/// \brief Copy when both src and dst are interleaved and of the same type can be just memmove
-template<typename T, typename CS>
-BOOST_FORCEINLINE
-auto copy(const boost::gil::pixel<T,CS>* first, const boost::gil::pixel<T,CS>* last,
-     boost::gil::pixel<T,CS>* dst) -> boost::gil::pixel<T,CS>*
-{
-    return (boost::gil::pixel<T,CS>*)std::copy((unsigned char*)first,(unsigned char*)last, (unsigned char*)dst);
-}
 } // namespace std
 
 namespace boost { namespace gil {
 namespace detail {
 template <typename I, typename O> struct copy_fn {
-    BOOST_FORCEINLINE I operator()(I first, I last, O dst) const { return std::copy(first,last,dst); }
+    BOOST_FORCEINLINE O operator()(I first, I last, O dst) const { return std::copy(first,last,dst); }
 };
 } // namespace detail
 } }  // namespace boost::gil
@@ -189,7 +183,11 @@ namespace detail {
 /// \ingroup CopyPixels
 template <typename I, typename O>
 struct copier_n {
-    BOOST_FORCEINLINE void operator()(I src, typename std::iterator_traits<I>::difference_type n, O dst) const { std::copy(src,src+n, dst); }
+    BOOST_FORCEINLINE void operator()(I src, typename std::iterator_traits<I>::difference_type n, O dst) const {
+        if (n < 0)
+            return;
+        std::copy(src, src + n, dst);
+    }
 };
 
 /// Source range is delimited by image iterators
@@ -454,8 +452,9 @@ void destruct_range_impl(Iterator first, Iterator last,
                 detail::is_trivially_destructible<typename std::iterator_traits<Iterator>::value_type>
             >
         >::value
-    >::type* /*ptr*/ = 0)
+    >::type* /* ptr */ = nullptr)
 {
+    using value_t = typename std::iterator_traits<Iterator>::value_type;
     while (first != last)
     {
         first->~value_t();
@@ -1420,11 +1419,11 @@ void view_multiplies_scalar(SrcView const& src_view, Scalar const& scalar, DstVi
 /// \brief Boundary options for image boundary extension
 enum class boundary_option
 {
-    output_ignore,  /// do nothing to the output
-    output_zero,    /// set the output to zero
-    extend_padded,  /// assume the source boundaries to be padded already
-    extend_zero,    /// assume the source boundaries to be zero
-    extend_constant /// assume the source boundaries to be the boundary value
+    output_ignore,  ///< do nothing to the output
+    output_zero,    ///< set the output to zero
+    extend_padded,  ///< assume the source boundaries to be padded already
+    extend_zero,    ///< assume the source boundaries to be zero
+    extend_constant ///< assume the source boundaries to be the boundary value
 };
 
 namespace detail
@@ -1518,8 +1517,8 @@ void extend_row_impl(
 /// Image padding introduces new pixels around the edges of an image.
 /// The border provides space for annotations or acts as a boundary when using advanced filtering techniques.
 /// \tparam SrcView Models ImageViewConcept
-/// \tparam extend_count number of rows to be added each side
-/// \tparam option - TODO
+/// \param extend_count number of rows to be added each side
+/// \param option - TODO
 template <typename SrcView>
 auto extend_row(
     SrcView const& src_view,
@@ -1540,8 +1539,8 @@ auto extend_row(
 /// Image padding introduces new pixels around the edges of an image.
 /// The border provides space for annotations or acts as a boundary when using advanced filtering techniques.
 /// \tparam SrcView Models ImageViewConcept
-/// \tparam extend_count number of columns to be added each side
-/// \tparam option - TODO
+/// \param extend_count number of columns to be added each side
+/// \param option - TODO
 template <typename SrcView>
 auto extend_col(
     SrcView const& src_view,
@@ -1563,8 +1562,8 @@ auto extend_col(
 /// Image padding introduces new pixels around the edges of an image.
 /// The border provides space for annotations or acts as a boundary when using advanced filtering techniques.
 /// \tparam SrcView Models ImageViewConcept
-/// \tparam extend_count number of rows/column to be added each side
-/// \tparam option - TODO
+/// \param extend_count number of rows/column to be added each side
+/// \param option - TODO
 template <typename SrcView>
 auto extend_boundary(
     SrcView const& src_view,

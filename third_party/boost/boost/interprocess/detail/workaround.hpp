@@ -23,6 +23,10 @@
 #error "BOOST_INTERPROCESS_FORCE_NATIVE_EMULATION && BOOST_INTERPROCESS_FORCE_GENERIC_EMULATION can't be defined at the same time"
 #endif
 
+//BOOST_INTERPROCESS_FORCE_NATIVE_EMULATION is EXPERIMENTAL and NOT ABI STABLE: on Windows
+//it uses native kernel objects for process-shared synchronization primitives. The layout and
+//the kernel object names can change between versions. All modules and processes sharing
+//synchronization primitives must use the same value and the same Boost version.
 //#define BOOST_INTERPROCESS_FORCE_NATIVE_EMULATION
 
 #if !defined(__CYGWIN__) && (defined(_WIN32) || defined(__WIN32__) || defined(WIN32))
@@ -133,6 +137,20 @@
    #endif
 
    //////////////////////////////////////////////////////
+   // Application group qualified POSIX names (Apple platforms)
+   //////////////////////////////////////////////////////
+   //Sandboxed Apple applications must name POSIX shared memory objects and POSIX
+   //named semaphores "<application group identifier>/<name>". The leading slash used
+   //by the portable POSIX form is rejected by the sandbox and Darwin does not require
+   //it (the kernel only enforces it when PSXSEM_NAME_RESTRICT is enabled, which is not
+   //the case in shipping systems). When this macro is defined, a name that already
+   //contains a separator is considered already qualified and is passed to
+   //shm_open/sem_open verbatim.
+   #if defined(__APPLE__)
+      #define BOOST_INTERPROCESS_POSIX_APP_GROUP_QUALIFIED_NAMES
+   #endif
+
+   //////////////////////////////////////////////////////
    // _POSIX_BARRIERS (SUSv3/Unix03)
    //////////////////////////////////////////////////////
    #if defined(_POSIX_BARRIERS) && ((_POSIX_BARRIERS + 0) >= 200112L)
@@ -188,6 +206,33 @@
 #  define BOOST_INTERPROCESS_MAPPED_FILES
 #endif
 
+//////////////////////////////////////////////////////
+//    BOOST_INTERPROCESS_THREAD_SANITIZER
+//////////////////////////////////////////////////////
+#if defined(__has_feature)
+   #if __has_feature(thread_sanitizer)
+      #define BOOST_INTERPROCESS_THREAD_SANITIZER
+   #endif
+#endif
+#if !defined(BOOST_INTERPROCESS_THREAD_SANITIZER) && defined(__SANITIZE_THREAD__)
+   #define BOOST_INTERPROCESS_THREAD_SANITIZER
+#endif
+
+//////////////////////////////////////////////////////
+//    BOOST_INTERPROCESS_TSAN_ROBUST_TIMEDLOCK_WORKAROUND
+//////////////////////////////////////////////////////
+//ThreadSanitizer's pthread_mutex_lock and pthread_mutex_trylock interceptors
+//know that an EOWNERDEAD return from a robust mutex means the mutex *was*
+//acquired, but its pthread_mutex_timedlock interceptor does not. The mutex is
+//not registered as owned by the caller and the mandatory unlock that marks it
+//as unrecoverable is then reported as "unlock of an unlocked mutex". Emulate
+//the timed lock with try_lock while that limitation lasts.
+#if defined(BOOST_INTERPROCESS_THREAD_SANITIZER)
+   #if defined(BOOST_INTERPROCESS_POSIX_TIMEOUTS) && defined(BOOST_INTERPROCESS_POSIX_ROBUST_MUTEXES)
+      #define BOOST_INTERPROCESS_TSAN_ROBUST_TIMEDLOCK_WORKAROUND
+   #endif
+#endif
+
 //Now declare some Boost.Interprocess features depending on the implementation
 #if defined(BOOST_INTERPROCESS_POSIX_NAMED_SEMAPHORES) && !defined(BOOST_INTERPROCESS_POSIX_SEMAPHORES_NO_UNLINK)
    #define BOOST_INTERPROCESS_NAMED_MUTEX_USES_POSIX_SEMAPHORES
@@ -204,7 +249,8 @@
 #endif
 
 
-// Max open or create tries with managed memory segments
+// Max exclusive-create then open retries for open_or_create races
+// (managed segments, shared_memory_object, and file-based helpers)
 #ifndef BOOST_INTERPROCESS_MANAGED_OPEN_OR_CREATE_INITIALIZE_MAX_TRIES
    #define BOOST_INTERPROCESS_MANAGED_OPEN_OR_CREATE_INITIALIZE_MAX_TRIES 20u
 #endif
@@ -239,6 +285,33 @@
    #define BOOST_INTERPROCESS_FORCEINLINE inline
 #else
    #define BOOST_INTERPROCESS_FORCEINLINE BOOST_FORCEINLINE
+#endif
+
+#ifdef __has_builtin
+#define BOOST_INTERPROCESS_HAS_BUILTIN(x) __has_builtin(x)
+#else
+#define BOOST_INTERPROCESS_HAS_BUILTIN(x) 0
+#endif
+
+//Tells the optimizer that "cond" is always true in release builds. It does
+//not evaluate "cond" in debug builds, so pair it with BOOST_ASSERT.
+#if !defined(NDEBUG)
+#define BOOST_INTERPROCESS_ASSUME(cond)
+#elif BOOST_INTERPROCESS_HAS_BUILTIN(__builtin_assume)
+#define BOOST_INTERPROCESS_ASSUME(cond) __builtin_assume(cond)
+#elif defined(__GNUC__) || \
+      BOOST_INTERPROCESS_HAS_BUILTIN(__builtin_unreachable)
+#define BOOST_INTERPROCESS_ASSUME(cond) \
+  do{                                    \
+    if(!(cond)) __builtin_unreachable(); \
+  } while(0)
+#elif defined(_MSC_VER)
+#define BOOST_INTERPROCESS_ASSUME(cond) __assume(cond)
+#else
+#define BOOST_INTERPROCESS_ASSUME(cond) \
+  do{                                    \
+    static_cast<void>(false && (cond));  \
+  } while(0)
 #endif
 
 #ifdef BOOST_WINDOWS

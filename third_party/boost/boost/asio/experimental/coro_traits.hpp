@@ -1,6 +1,6 @@
 //
-// experimental/detail/coro_traits.hpp
-// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+// experimental/coro_traits.hpp
+// ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 //
 // Copyright (c) 2021-2023 Klemens D. Morgenstern
 //                         (klemens dot morgenstern at gmx dot net)
@@ -115,7 +115,7 @@ using coro_handler_t = typename coro_handler<Result, IsNoexcept>::type;
 template <typename Yield, typename Return, typename Executor>
 struct coro_traits
 {
-  /// The value that can be passed into a symmetrical cororoutine. @c void if
+  /// The value that can be passed into a symmetrical coroutine. @c void if
   /// asymmetrical.
   using input_type = argument_dependent;
 

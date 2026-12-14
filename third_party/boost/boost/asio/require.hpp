@@ -54,7 +54,7 @@ BOOST_ASIO_INLINE_NAMESPACE_BEGIN
  * @li Otherwise, <tt>require(E, P0)</tt> if <tt>N == 0</tt> and the expression
  *   <tt>require(E, P0)</tt> is a valid expression with overload resolution
  *   performed in a context that does not include the declaration of the
- *   <tt>require</tt> customization point object.
+ *   <tt>require</tt> customisation point object.
  *
  * @li Otherwise,
  *   <tt>boost::asio::require(boost::asio::require(E, P0), Pn...)</tt>
@@ -406,6 +406,23 @@ struct can_require :
 template <typename T, typename... Properties>
 constexpr bool can_require_v
   = can_require<T, Properties...>::value;
+
+#endif // defined(BOOST_ASIO_HAS_VARIABLE_TEMPLATES)
+
+template <typename T, typename... Properties>
+struct is_identity_require :
+  integral_constant<bool,
+    BOOST_ASIO_VERSIONED_NAME(require_fn)::call_traits<
+      require_t, T, void(Properties...)>::overload
+        == BOOST_ASIO_VERSIONED_NAME(require_fn)::identity>
+{
+};
+
+#if defined(BOOST_ASIO_HAS_VARIABLE_TEMPLATES)
+
+template <typename T, typename... Properties>
+constexpr bool is_identity_require_v
+  = is_identity_require<T, Properties...>::value;
 
 #endif // defined(BOOST_ASIO_HAS_VARIABLE_TEMPLATES)
 

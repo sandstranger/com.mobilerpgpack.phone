@@ -389,11 +389,8 @@ private:
 };
 
 template <typename Executors, typename Handler, typename Return>
-  requires is_same<
-    typename associated_cancellation_slot<
-      Handler, cancellation_slot
-    >::asio_associated_cancellation_slot_is_unspecialised,
-    void>::value
+  requires (!has_associated_cancellation_slot<
+      Handler, cancellation_slot>::value)
 class co_composed_state_cancellation<Executors, Handler, Return>
 {
 public:
@@ -529,11 +526,8 @@ public:
 };
 
 template <typename Executors, typename Handler, typename Return>
-  requires is_same<
-    typename associated_cancellation_slot<
-      Handler, cancellation_slot
-    >::asio_associated_cancellation_slot_is_unspecialised,
-    void>::value
+  requires (!has_associated_cancellation_slot<
+      Handler, cancellation_slot>::value)
 class co_composed_handler_cancellation<Executors, Handler, Return>
 {
 };
@@ -575,6 +569,9 @@ protected:
   }
 
 private:
+  template <typename, typename, typename>
+    friend class co_composed_promise;
+
   co_composed_promise<Executors, Handler, Return>* p_;
 };
 
@@ -837,7 +834,19 @@ public:
 
   auto initial_suspend() noexcept
   {
-    return suspend_never();
+    // The coroutine is started by the initiating function, using the same
+    // resumption path as for the completion of an asynchronous operation.
+    // This means that an exception thrown before the first suspension is
+    // handled consistently across compilers, which would otherwise differ in
+    // whether the frame is destroyed when an exception escapes the body after
+    // initial_suspend() and before the first resumption (see CWG2451).
+    state_.on_suspend_->arg_ = this;
+    state_.on_suspend_->fn_ = [](void* p)
+    {
+      co_composed_handler_base<Executors, Handler, Return>(
+          *static_cast<co_composed_promise*>(p)).resume(nullptr);
+    };
+    return suspend_always();
   }
 
   void unhandled_exception()

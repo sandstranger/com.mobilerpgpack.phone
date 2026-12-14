@@ -15,6 +15,7 @@
 #define BOOST_INTRUSIVE_LIST_HPP
 
 #include <boost/intrusive/detail/config_begin.hpp>
+#include <boost/intrusive/detail/workaround.hpp>
 #include <boost/intrusive/intrusive_fwd.hpp>
 #include <boost/intrusive/detail/assert.hpp>
 #include <boost/intrusive/list_hook.hpp>
@@ -28,15 +29,17 @@
 #include <boost/intrusive/detail/reverse_iterator.hpp>
 #include <boost/intrusive/detail/uncast.hpp>
 #include <boost/intrusive/detail/list_iterator.hpp>
-#include <boost/intrusive/detail/array_initializer.hpp>
 #include <boost/intrusive/detail/exception_disposer.hpp>
 #include <boost/intrusive/detail/equal_to_value.hpp>
 #include <boost/intrusive/detail/key_nodeptr_comp.hpp>
 #include <boost/intrusive/detail/simple_disposers.hpp>
 #include <boost/intrusive/detail/size_holder.hpp>
+#include <boost/intrusive/detail/parent_from_member.hpp>
+#include <boost/intrusive/detail/value_traits_holder.hpp>
 #include <boost/intrusive/detail/algorithm.hpp>
 
 #include <boost/move/utility_core.hpp>
+#include <boost/move/adl_move_swap.hpp>
 
 #include <boost/intrusive/detail/value_functors.hpp>
 #include <cstddef>   //std::size_t, etc.
@@ -49,6 +52,255 @@ namespace boost {
 namespace intrusive {
 
 /// @cond
+
+namespace detail {
+
+//Operations of list_impl that only depend on the node type, the size holder
+//and the link mode.
+template<class NodeTraits, class SizeTraits, bool SafeModeOrAutoUnlink>
+struct list_node_ops
+{
+   typedef circular_list_algorithms<NodeTraits>    node_algorithms;
+   typedef typename NodeTraits::node_ptr           node_ptr;
+   typedef typename NodeTraits::const_node_ptr     const_node_ptr;
+   typedef typename SizeTraits::size_type          size_type;
+   static const bool constant_time_size = SizeTraits::constant_time_size;
+
+   static size_type size(const_node_ptr header, const SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)header; (void)sz;
+      BOOST_IF_CONSTEXPR(constant_time_size)
+         return sz.get_size();
+      else
+         return size_type(node_algorithms::count(header) - 1u);
+   }
+
+   //Unlinks n and initializes it, if needed
+   static void erase(node_ptr n, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      node_algorithms::unlink(n);
+      sz.decrement();
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink)
+         node_algorithms::init(n);
+   }
+
+   //Unlinks [b, e) and initializes the nodes, if needed
+   static void erase(node_ptr b, node_ptr e, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)sz;
+      node_algorithms::unlink(b, e);
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink || constant_time_size){
+         while(b != e){
+            node_ptr to_erase(b);
+            (void)to_erase;
+            b = NodeTraits::get_next(b);
+            BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink)
+               node_algorithms::init(to_erase);
+            sz.decrement();
+         }
+      }
+   }
+
+   //Unlinks [b, e), with n == distance(b, e), and initializes the nodes, if needed
+   static void erase(node_ptr b, node_ptr e, size_type n, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)n;
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_algorithms::distance(b, e) == n);
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink){
+         list_node_ops::erase(b, e, sz);
+      }
+      else{
+         sz.decrease(n);
+         node_algorithms::unlink(b, e);
+      }
+   }
+
+   static void clear(node_ptr header, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink){
+         node_ptr p(NodeTraits::get_next(header));
+         while(p != header){
+            node_ptr to_erase(p);
+            p = NodeTraits::get_next(p);
+            node_algorithms::init(to_erase);
+         }
+      }
+      node_algorithms::init_header(header);
+      sz.set_size(size_type(0));
+   }
+
+   //Transfers all the nodes of the list with header x before p
+   static void splice_all(node_ptr p, SizeTraits &sz, node_ptr x, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      if(!node_algorithms::unique(x)){
+         node_algorithms::transfer(p, NodeTraits::get_next(x), x);
+         sz.increase(xsz.get_size());
+         xsz.set_size(size_type(0));
+      }
+   }
+
+   //Transfers node i before p
+   static void splice_one(node_ptr p, SizeTraits &sz, node_ptr i, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      node_algorithms::transfer(p, i);
+      xsz.decrement();
+      sz.increment();
+   }
+
+   //Transfers [f, e) before p, with n == distance(f, e) if constant_time_size
+   static void splice_range(node_ptr p, SizeTraits &sz, node_ptr f, node_ptr e, size_type n, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      (void)sz; (void)xsz;
+      if(n){
+         BOOST_IF_CONSTEXPR(constant_time_size){
+            BOOST_INTRUSIVE_INVARIANT_ASSERT(n == node_algorithms::distance(f, e));
+            node_algorithms::transfer(p, f, e);
+            sz.increase(n);
+            xsz.decrease(n);
+         }
+         else{
+            node_algorithms::transfer(p, f, e);
+         }
+      }
+   }
+
+   //Transfers [f, e) before p
+   static void splice_range(node_ptr p, SizeTraits &sz, node_ptr f, node_ptr e, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      BOOST_IF_CONSTEXPR(constant_time_size)
+         list_node_ops::splice_range(p, sz, f, e, size_type(node_algorithms::distance(f, e)), xsz);
+      else
+         list_node_ops::splice_range(p, sz, f, e, size_type(1), xsz);//distance is a dummy value
+   }
+
+   static void transfer_all_size(SizeTraits &sz, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      sz.increase(xsz.get_size());
+      xsz.set_size(size_type(0));
+   }
+
+   static void check(const_node_ptr header_ptr, const SizeTraits &sz)
+   {
+      (void)sz;
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(NodeTraits::get_next(header_ptr));
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(NodeTraits::get_previous(header_ptr));
+      BOOST_INTRUSIVE_INVARIANT_ASSERT((NodeTraits::get_next(header_ptr) == header_ptr)
+         == (NodeTraits::get_previous(header_ptr) == header_ptr));
+      if (NodeTraits::get_next(header_ptr) == header_ptr)
+      {
+         BOOST_IF_CONSTEXPR(constant_time_size)
+            BOOST_INTRUSIVE_INVARIANT_ASSERT(sz.get_size() == 0);
+         return;
+      }
+      size_type node_count = 0; (void)node_count;
+      const_node_ptr p = header_ptr;
+      while (true)
+      {
+         const_node_ptr next_p = NodeTraits::get_next(p);
+         BOOST_INTRUSIVE_INVARIANT_ASSERT(next_p);
+         BOOST_INTRUSIVE_INVARIANT_ASSERT(NodeTraits::get_previous(next_p) == p);
+         p = next_p;
+         if (p == header_ptr) break;
+         ++node_count;
+      }
+      BOOST_IF_CONSTEXPR(constant_time_size)
+         BOOST_INTRUSIVE_INVARIANT_ASSERT(sz.get_size() == node_count);
+   }
+};
+
+//Base class of list_impl that holds the header and the size. Its members only depend
+//on the node type, the header holder, the size type and the link mode (not on ValueTraits),
+//so that they are instantiated only once for all lists that share the same node type.
+template<class NodeTraits, class HeaderHolder, class SizeType, bool ConstantTimeSize, bool SafeModeOrAutoUnlink>
+class list_node_base
+{
+   public:
+   typedef SizeType                                            size_type;
+
+   protected:
+   typedef size_holder<ConstantTimeSize, SizeType>             size_traits;
+   typedef list_node_ops<NodeTraits, size_traits, SafeModeOrAutoUnlink>  node_ops;
+   typedef circular_list_algorithms<NodeTraits>                node_algorithms;
+   typedef typename NodeTraits::node_ptr                       node_ptr;
+   typedef typename NodeTraits::const_node_ptr                 const_node_ptr;
+   typedef HeaderHolder                                        header_holder_type;
+
+   struct root_plus_size : public size_traits
+   {
+      header_holder_type m_header;
+   } root_plus_size_;
+
+   inline list_node_base() BOOST_NOEXCEPT
+   {
+      this->priv_size_traits().set_size(size_type(0));
+      node_algorithms::init_header(this->get_root_node());
+   }
+
+   ~list_node_base()
+   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
+      requires (SafeModeOrAutoUnlink)
+   #endif
+   {
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink){
+         node_ops::clear(this->get_root_node(), this->priv_size_traits());
+         node_algorithms::init(this->get_root_node());
+      }
+   }
+
+   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
+   //Default destructor for normal links (allows conditional triviality)
+   ~list_node_base() requires (!SafeModeOrAutoUnlink) = default;
+   #endif
+
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr get_root_node() BOOST_NOEXCEPT
+   { return root_plus_size_.m_header.get_node(); }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_node_ptr get_root_node() const BOOST_NOEXCEPT
+   { return root_plus_size_.m_header.get_node(); }
+
+   BOOST_INTRUSIVE_FORCEINLINE size_traits &priv_size_traits() BOOST_NOEXCEPT
+   {  return root_plus_size_;  }
+
+   BOOST_INTRUSIVE_FORCEINLINE const size_traits &priv_size_traits() const BOOST_NOEXCEPT
+   {  return root_plus_size_;  }
+
+   inline static list_node_base &priv_base_from_end_node(node_ptr p) BOOST_NOEXCEPT
+   {
+      header_holder_type* h = header_holder_type::get_holder(p);
+      root_plus_size* r = detail::parent_from_member
+         < root_plus_size, header_holder_type>(h, &root_plus_size::m_header);
+      return *detail::parent_from_member<list_node_base, root_plus_size>(r, &list_node_base::root_plus_size_);
+   }
+
+   private:
+   //noncopyable
+   list_node_base(const list_node_base &);
+   list_node_base &operator=(const list_node_base &);
+
+   public:
+   BOOST_INTRUSIVE_FORCEINLINE size_type size() const BOOST_NOEXCEPT
+   {  return node_ops::size(this->get_root_node(), this->priv_size_traits());   }
+
+   BOOST_INTRUSIVE_FORCEINLINE bool empty() const BOOST_NOEXCEPT
+   {  return node_algorithms::unique(this->get_root_node());   }
+
+   BOOST_INTRUSIVE_FORCEINLINE void clear() BOOST_NOEXCEPT
+   {  node_ops::clear(this->get_root_node(), this->priv_size_traits());   }
+
+   BOOST_INTRUSIVE_FORCEINLINE void shift_backwards(size_type n = 1) BOOST_NOEXCEPT
+   {  node_algorithms::move_forward(this->get_root_node(), n);  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void shift_forward(size_type n = 1) BOOST_NOEXCEPT
+   {  node_algorithms::move_backwards(this->get_root_node(), n);  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void reverse() BOOST_NOEXCEPT
+   {  node_algorithms::reverse(this->get_root_node());   }
+
+   BOOST_INTRUSIVE_FORCEINLINE void check() const
+   {  node_ops::check(this->get_root_node(), this->priv_size_traits());   }
+};
+
+}  //namespace detail{
 
 struct default_list_hook_applier
 {  template <class T> struct apply{ typedef typename T::default_list_hook type;  };  };
@@ -82,14 +334,21 @@ template<class T, class ...Options>
 #else
 template <class ValueTraits, class SizeType, bool ConstantTimeSize, typename HeaderHolder>
 #endif
-class list_impl
+class BOOST_INTRUSIVE_EMPTY_BASES list_impl
+   /// @cond
+   : public detail::value_traits_holder<ValueTraits>
+   , public detail::list_node_base
+      < typename ValueTraits::node_traits
+      , typename detail::get_header_holder_type<ValueTraits, HeaderHolder>::type
+      , SizeType, ConstantTimeSize, is_safe_autounlink<ValueTraits::link_mode>::value>
+   /// @endcond
 {
    //Public typedefs
    public:
    typedef ValueTraits                                               value_traits;
    typedef typename value_traits::pointer                            pointer;
    typedef typename value_traits::const_pointer                      const_pointer;
-   typedef typename pointer_traits<pointer>::element_type            value_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename pointer_traits<pointer>::element_type)   value_type;
    typedef typename pointer_traits<pointer>::reference               reference;
    typedef typename pointer_traits<const_pointer>::reference         const_reference;
    typedef typename pointer_traits<pointer>::difference_type         difference_type;
@@ -114,6 +373,10 @@ class list_impl
    /// @cond
 
    private:
+   typedef detail::list_node_base
+      < node_traits, header_holder_type, SizeType, ConstantTimeSize
+      , is_safe_autounlink<ValueTraits::link_mode>::value>        base_t;
+   typedef detail::value_traits_holder<ValueTraits>                vtraits_holder_t;
    typedef detail::size_holder<constant_time_size, size_type>          size_traits;
 
    //noncopyable
@@ -121,48 +384,23 @@ class list_impl
 
    static const bool safemode_or_autounlink = is_safe_autounlink<value_traits::link_mode>::value;
 
+   typedef detail::list_node_ops<node_traits, size_traits, safemode_or_autounlink> node_ops;
+
    //Constant-time size is incompatible with auto-unlink hooks!
    BOOST_INTRUSIVE_STATIC_ASSERT(!(constant_time_size &&
                         ((int)value_traits::link_mode == (int)auto_unlink)
                       ));
 
-   inline node_ptr get_root_node()
-   { return data_.root_plus_size_.m_header.get_node(); }
+   BOOST_INTRUSIVE_FORCEINLINE const value_traits &priv_value_traits() const BOOST_NOEXCEPT
+   {  return *this;  }
 
-   inline const_node_ptr get_root_node() const
-   { return data_.root_plus_size_.m_header.get_node(); }
-
-   struct root_plus_size : public size_traits
-   {
-      header_holder_type m_header;
-   };
-
-   struct data_t : public value_traits
-   {
-      typedef typename list_impl::value_traits value_traits;
-      inline explicit data_t(const value_traits &val_traits)
-         :  value_traits(val_traits)
-      {}
-
-      root_plus_size root_plus_size_;
-   } data_;
-
-   inline size_traits &priv_size_traits() BOOST_NOEXCEPT
-   {  return data_.root_plus_size_;  }
-
-   inline const size_traits &priv_size_traits() const BOOST_NOEXCEPT
-   {  return data_.root_plus_size_;  }
-
-   inline const value_traits &priv_value_traits() const BOOST_NOEXCEPT
-   {  return data_;  }
-
-   inline value_traits &priv_value_traits() BOOST_NOEXCEPT
-   {  return data_;  }
+   BOOST_INTRUSIVE_FORCEINLINE value_traits &priv_value_traits() BOOST_NOEXCEPT
+   {  return *this;  }
 
    typedef typename boost::intrusive::value_traits_pointers
       <ValueTraits>::const_value_traits_ptr const_value_traits_ptr;
 
-   inline const_value_traits_ptr priv_value_traits_ptr() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_value_traits_ptr priv_value_traits_ptr() const BOOST_NOEXCEPT
    {  return pointer_traits<const_value_traits_ptr>::pointer_to(this->priv_value_traits());  }
 
    /// @endcond
@@ -175,12 +413,9 @@ class list_impl
    //!
    //! <b>Throws</b>: If value_traits::node_traits::node
    //!   constructor throws (this does not happen with predefined Boost.Intrusive hooks).
-   list_impl()
-      :  data_(value_traits())
-   {
-      this->priv_size_traits().set_size(size_type(0));
-      node_algorithms::init_header(this->get_root_node());
-   }
+   BOOST_INTRUSIVE_FORCEINLINE list_impl()
+      :  vtraits_holder_t(value_traits()), base_t()
+   {}
 
    //! <b>Effects</b>: constructs an empty list.
    //!
@@ -188,12 +423,9 @@ class list_impl
    //!
    //! <b>Throws</b>: If value_traits::node_traits::node
    //!   constructor throws (this does not happen with predefined Boost.Intrusive hooks).
-   explicit list_impl(const value_traits &v_traits)
-      :  data_(v_traits)
-   {
-      this->priv_size_traits().set_size(size_type(0));
-      node_algorithms::init_header(this->get_root_node());
-   }
+   BOOST_INTRUSIVE_FORCEINLINE explicit list_impl(const value_traits &v_traits)
+      :  vtraits_holder_t(v_traits), base_t()
+   {}
 
    //! <b>Requires</b>: Dereferencing iterator must yield an lvalue of type value_type.
    //!
@@ -204,12 +436,9 @@ class list_impl
    //! <b>Throws</b>: If value_traits::node_traits::node
    //!   constructor throws (this does not happen with predefined Boost.Intrusive hooks).
    template<class Iterator>
-   list_impl(Iterator b, Iterator e, const value_traits &v_traits = value_traits())
-      :  data_(v_traits)
+   BOOST_INTRUSIVE_FORCEINLINE list_impl(Iterator b, Iterator e, const value_traits &v_traits = value_traits())
+      :  vtraits_holder_t(v_traits), base_t()
    {
-      //nothrow, no need to rollback to release elements on exception
-      this->priv_size_traits().set_size(size_type(0));
-      node_algorithms::init_header(this->get_root_node());
       //nothrow, no need to rollback to release elements on exception
       this->insert(this->cend(), b, e);
    }
@@ -223,19 +452,46 @@ class list_impl
    //! <b>Throws</b>: If value_traits::node_traits::node's
    //!   move constructor throws (this does not happen with predefined Boost.Intrusive hooks)
    //!   or the move constructor of value traits throws.
-   list_impl(BOOST_RV_REF(list_impl) x)
-      : data_(::boost::move(x.priv_value_traits()))
+   BOOST_INTRUSIVE_FORCEINLINE list_impl(BOOST_RV_REF(list_impl) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<value_traits>::value)
+      :  vtraits_holder_t(::boost::move(x.priv_value_traits())), base_t()
    {
-      this->priv_size_traits().set_size(size_type(0));
-      node_algorithms::init_header(this->get_root_node());
-      //nothrow, no need to rollback to release elements on exception
-      this->swap(x);
+      //Only the nodes and the size: swap() would also exchange the value traits
+      node_algorithms::swap_nodes(this->get_root_node(), x.get_root_node());
+      this->priv_size_traits().swap(x.priv_size_traits());
    }
 
-   //! <b>Effects</b>: Equivalent to swap
+   //! <b>Effects</b>: Unlinks the elements of *this (as clear()), move assigns the value
+   //!   traits of x and links the nodes of x to *this. x is left empty and keeps valid
+   //!   value traits (see the requirements of the value traits). If &x == this, there
+   //!   are no effects.
    //!
+   //! <b>Complexity</b>: Linear to the elements of *this if it's a safe-mode or an
+   //!   auto-unlink value, constant otherwise.
+   //!
+   //! <b>Throws</b>: If the move assignment of the value traits throws. Then *this is
+   //!   empty and x keeps its elements.
+   //!
+   //! <b>Note</b>: If BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS is defined, it is equivalent to swap(x)
+   //!   (the behavior before Boost 1.93).
    list_impl& operator=(BOOST_RV_REF(list_impl) x)
-   {  this->swap(x); return *this;  }
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<value_traits>::value)
+   #endif
+   {
+      #if defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      this->swap(x);
+      #else
+      if(BOOST_LIKELY(this != &x)){
+         this->clear();
+         this->priv_value_traits() = ::boost::move(x.priv_value_traits());
+         //*this is empty: x is left empty
+         node_algorithms::swap_nodes(this->get_root_node(), x.get_root_node());
+         this->priv_size_traits().swap(x.priv_size_traits());
+      }
+      #endif
+      return *this;
+   }
 
    //! <b>Effects</b>: If it's not a safe-mode or an auto-unlink value_type
    //!   the destructor does nothing
@@ -248,20 +504,8 @@ class list_impl
    //! 
    //! <b>Complexity</b>: Linear to the number of elements in the list, if
    //!   it's a safe-mode or auto-unlink value . Otherwise constant.
-   ~list_impl()
-   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
-      requires (ValueTraits::link_mode != normal_link)
-   #endif
-   {
-      BOOST_IF_CONSTEXPR(is_safe_autounlink<ValueTraits::link_mode>::value){
-         this->clear();
-         node_algorithms::init(this->get_root_node());
-      }
-   }
-
-   #if !defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED) && defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
-   //Default destructor for normal links (allows conditional triviality)
-   ~list_impl() requires (ValueTraits::link_mode == normal_link) = default;
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   ~list_impl();
    #endif
 
    //! <b>Requires</b>: value must be an lvalue.
@@ -308,8 +552,8 @@ class list_impl
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the erased element.
-   void pop_back() BOOST_NOEXCEPT
-   {  return this->pop_back_and_dispose(detail::null_disposer());   }
+   BOOST_INTRUSIVE_FORCEINLINE void pop_back() BOOST_NOEXCEPT
+   {  node_ops::erase(node_traits::get_previous(this->get_root_node()), this->priv_size_traits());   }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
    //!
@@ -341,8 +585,8 @@ class list_impl
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the erased element.
-   void pop_front() BOOST_NOEXCEPT
-   {  return this->pop_front_and_dispose(detail::null_disposer());   }
+   BOOST_INTRUSIVE_FORCEINLINE void pop_front() BOOST_NOEXCEPT
+   {  node_ops::erase(node_traits::get_next(this->get_root_node()), this->priv_size_traits());   }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
    //!
@@ -371,7 +615,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline reference front() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE reference front() BOOST_NOEXCEPT
    { return *priv_value_traits().to_value_ptr(node_traits::get_next(this->get_root_node())); }
 
    //! <b>Effects</b>: Returns a const_reference to the first element of the list.
@@ -379,7 +623,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_reference front() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_reference front() const BOOST_NOEXCEPT
    { return *priv_value_traits().to_value_ptr(node_traits::get_next(this->get_root_node())); }
 
    //! <b>Effects</b>: Returns a reference to the last element of the list.
@@ -387,7 +631,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline reference back() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE reference back() BOOST_NOEXCEPT
    { return *priv_value_traits().to_value_ptr(node_traits::get_previous(this->get_root_node())); }
 
    //! <b>Effects</b>: Returns a const_reference to the last element of the list.
@@ -395,7 +639,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_reference back() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_reference back() const BOOST_NOEXCEPT
    { return *priv_value_traits().to_value_ptr(detail::uncast(node_traits::get_previous(this->get_root_node()))); }
 
    //! <b>Effects</b>: Returns an iterator to the first element contained in the list.
@@ -403,7 +647,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline iterator begin() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator begin() BOOST_NOEXCEPT
    { return iterator(node_traits::get_next(this->get_root_node()), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns a const_iterator to the first element contained in the list.
@@ -411,7 +655,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator begin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator begin() const BOOST_NOEXCEPT
    { return this->cbegin(); }
 
    //! <b>Effects</b>: Returns a const_iterator to the first element contained in the list.
@@ -419,7 +663,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator cbegin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator cbegin() const BOOST_NOEXCEPT
    { return const_iterator(node_traits::get_next(this->get_root_node()), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns an iterator to the end of the list.
@@ -427,7 +671,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline iterator end() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator end() BOOST_NOEXCEPT
    { return iterator(this->get_root_node(), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns a const_iterator to the end of the list.
@@ -435,7 +679,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator end() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator end() const BOOST_NOEXCEPT
    { return this->cend(); }
 
    //! <b>Effects</b>: Returns a constant iterator to the end of the list.
@@ -443,7 +687,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator cend() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator cend() const BOOST_NOEXCEPT
    { return const_iterator(detail::uncast(this->get_root_node()), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns a reverse_iterator pointing to the beginning
@@ -452,7 +696,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline reverse_iterator rbegin() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE reverse_iterator rbegin() BOOST_NOEXCEPT
    { return reverse_iterator(this->end()); }
 
    //! <b>Effects</b>: Returns a const_reverse_iterator pointing to the beginning
@@ -461,7 +705,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_reverse_iterator rbegin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_reverse_iterator rbegin() const BOOST_NOEXCEPT
    { return this->crbegin(); }
 
    //! <b>Effects</b>: Returns a const_reverse_iterator pointing to the beginning
@@ -470,7 +714,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_reverse_iterator crbegin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_reverse_iterator crbegin() const BOOST_NOEXCEPT
    { return const_reverse_iterator(end()); }
 
    //! <b>Effects</b>: Returns a reverse_iterator pointing to the end
@@ -479,7 +723,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline reverse_iterator rend() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE reverse_iterator rend() BOOST_NOEXCEPT
    { return reverse_iterator(begin()); }
 
    //! <b>Effects</b>: Returns a const_reverse_iterator pointing to the end
@@ -488,7 +732,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_reverse_iterator rend() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_reverse_iterator rend() const BOOST_NOEXCEPT
    { return this->crend(); }
 
    //! <b>Effects</b>: Returns a const_reverse_iterator pointing to the end
@@ -497,7 +741,7 @@ class list_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_reverse_iterator crend() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_reverse_iterator crend() const BOOST_NOEXCEPT
    { return const_reverse_iterator(this->begin()); }
 
    //! <b>Precondition</b>: end_iterator must be a valid end iterator
@@ -509,7 +753,7 @@ class list_impl
    //!
    //! <b>Complexity</b>: Constant.
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static list_impl &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static list_impl &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return list_impl::priv_container_from_end_iterator(end_iterator);   }
 
    //! <b>Precondition</b>: end_iterator must be a valid end const_iterator
@@ -521,7 +765,7 @@ class list_impl
    //!
    //! <b>Complexity</b>: Constant.
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const list_impl &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const list_impl &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return list_impl::priv_container_from_end_iterator(end_iterator);   }
 
    //! <b>Effects</b>: Returns the number of the elements contained in the list.
@@ -532,13 +776,11 @@ class list_impl
    //!   if constant-time size option is disabled. Constant time otherwise.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   inline size_type size() const BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(constant_time_size)
-         return this->priv_size_traits().get_size();
-      else
-         return node_algorithms::count(this->get_root_node()) - 1;
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   size_type size() const BOOST_NOEXCEPT;
+   #else
+   using base_t::size;
+   #endif
 
    //! <b>Effects</b>: Returns true if the list contains no elements.
    //!
@@ -547,19 +789,24 @@ class list_impl
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   inline bool empty() const BOOST_NOEXCEPT
-   {  return node_algorithms::unique(this->get_root_node());   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   bool empty() const BOOST_NOEXCEPT;
+   #else
+   using base_t::empty;
+   #endif
 
-   //! <b>Effects</b>: Swaps the elements of x and *this.
+   //! <b>Effects</b>: Swaps the elements and the value traits of x and *this.
    //!
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
+   //!   If value traits are stateful, iterators are invalidated.
    void swap(list_impl& other) BOOST_NOEXCEPT
    {
       node_algorithms::swap_nodes(this->get_root_node(), other.get_root_node());
+      ::boost::adl_move_swap(this->priv_value_traits(), other.priv_value_traits());
       this->priv_size_traits().swap(other.priv_size_traits());
    }
 
@@ -572,8 +819,11 @@ class list_impl
    //! <b>Complexity</b>: Linear to the number of shifts.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   inline void shift_backwards(size_type n = 1) BOOST_NOEXCEPT
-   {  node_algorithms::move_forward(this->get_root_node(), n);  }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void shift_backwards(size_type n = 1) BOOST_NOEXCEPT;
+   #else
+   using base_t::shift_backwards;
+   #endif
 
    //! <b>Effects</b>: Moves forward all the elements, so that the second
    //!   element becomes the first, the third becomes the second...
@@ -584,8 +834,11 @@ class list_impl
    //! <b>Complexity</b>: Linear to the number of shifts.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   inline void shift_forward(size_type n = 1) BOOST_NOEXCEPT
-   {  node_algorithms::move_backwards(this->get_root_node(), n);  }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void shift_forward(size_type n = 1) BOOST_NOEXCEPT;
+   #else
+   using base_t::shift_forward;
+   #endif
 
    //! <b>Effects</b>: Erases the element pointed by i of the list.
    //!   No destructors are called.
@@ -600,7 +853,12 @@ class list_impl
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the
    //!   erased element.
    inline iterator erase(const_iterator i) BOOST_NOEXCEPT
-   {  return this->erase_and_dispose(i, detail::null_disposer());  }
+   {
+      node_ptr to_erase(i.pointed_node());
+      ++i;
+      node_ops::erase(to_erase, this->priv_size_traits());
+      return i.unconst();
+   }
 
    //! <b>Requires</b>: b and e must be valid iterators to elements in *this.
    //!
@@ -619,13 +877,8 @@ class list_impl
    //!   erased elements.
    inline iterator erase(const_iterator b, const_iterator e) BOOST_NOEXCEPT
    {
-      BOOST_IF_CONSTEXPR(safemode_or_autounlink || constant_time_size){
-         return this->erase_and_dispose(b, e, detail::null_disposer());
-      }
-      else{
-         node_algorithms::unlink(b.pointed_node(), e.pointed_node());
-         return e.unconst();
-      }
+      node_ops::erase(b.pointed_node(), e.pointed_node(), this->priv_size_traits());
+      return e.unconst();
    }
 
    //! <b>Requires</b>: b and e must be valid iterators to elements in *this.
@@ -646,18 +899,8 @@ class list_impl
    //!   erased elements.
    iterator erase(const_iterator b, const_iterator e, size_type n) BOOST_NOEXCEPT
    {
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_algorithms::distance(b.pointed_node(), e.pointed_node()) == n);
-      (void)n;
-      BOOST_IF_CONSTEXPR(safemode_or_autounlink){
-         return this->erase_and_dispose(b, e, detail::null_disposer());
-      }
-      else{
-         BOOST_IF_CONSTEXPR(constant_time_size){
-            this->priv_size_traits().decrease(n);
-         }
-         node_algorithms::unlink(b.pointed_node(), e.pointed_node());
-         return e.unconst();
-      }
+      node_ops::erase(b.pointed_node(), e.pointed_node(), n, this->priv_size_traits());
+      return e.unconst();
    }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
@@ -689,7 +932,7 @@ class list_impl
 
    #if !defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
    template<class Disposer>
-   iterator erase_and_dispose(iterator i, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase_and_dispose(iterator i, Disposer disposer) BOOST_NOEXCEPT
    {  return this->erase_and_dispose(const_iterator(i), disposer);   }
    #endif
 
@@ -732,16 +975,11 @@ class list_impl
    //!   if it's a safe-mode or auto-unlink value_type. Constant time otherwise.
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the erased elements.
-   void clear() BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(safemode_or_autounlink){
-         this->clear_and_dispose(detail::null_disposer());
-      }
-      else{
-         node_algorithms::init_header(this->get_root_node());
-         this->priv_size_traits().set_size(size_type(0));
-      }
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void clear() BOOST_NOEXCEPT;
+   #else
+   using base_t::clear;
+   #endif
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
    //!
@@ -775,7 +1013,7 @@ class list_impl
    //! <b>Effects</b>: Erases all the elements from *this
    //!   calling Disposer::operator()(pointer), clones all the
    //!   elements from src calling Cloner::operator()(const_reference )
-   //!   and inserts them on *this.
+   //!   and inserts them on *this. If &src == this, there are no effects.
    //!
    //!   If cloner throws, all cloned elements are unlinked and disposed
    //!   calling Disposer::operator()(pointer).
@@ -786,6 +1024,8 @@ class list_impl
    template <class Cloner, class Disposer>
    void clone_from(const list_impl &src, Cloner cloner, Disposer disposer)
    {
+      if(BOOST_UNLIKELY(&src == this))
+         return;
       this->clear_and_dispose(disposer);
       detail::exception_disposer<list_impl, Disposer>
          rollback(*this, disposer);
@@ -802,7 +1042,7 @@ class list_impl
    //! <b>Effects</b>: Erases all the elements from *this
    //!   calling Disposer::operator()(pointer), clones all the
    //!   elements from src calling Cloner::operator()(reference)
-   //!   and inserts them on *this.
+   //!   and inserts them on *this. If &src == this, there are no effects.
    //!
    //!   If cloner throws, all cloned elements are unlinked and disposed
    //!   calling Disposer::operator()(pointer).
@@ -813,6 +1053,8 @@ class list_impl
    template <class Cloner, class Disposer>
    void clone_from(BOOST_RV_REF(list_impl) src, Cloner cloner, Disposer disposer)
    {
+      if(BOOST_UNLIKELY(&src == this))
+         return;
       this->clear_and_dispose(disposer);
       detail::exception_disposer<list_impl, Disposer>
          rollback(*this, disposer);
@@ -906,7 +1148,7 @@ class list_impl
       this->insert(this->cend(), b, e);
    }
 
-   //! <b>Requires</b>: p must be a valid iterator of *this.
+   //! <b>Requires</b>: p must be a valid iterator of *this. &x != this.
    //!
    //! <b>Effects</b>: Transfers all the elements of list x to this list, before the
    //!   the element pointed by p. No destructors or copy constructors are called.
@@ -917,16 +1159,10 @@ class list_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of
    //!    this list. Iterators of this list and all the references are not invalidated.
-   void splice(const_iterator p, list_impl& x) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE void splice(const_iterator p, list_impl& x) BOOST_NOEXCEPT
    {
-      if(!x.empty()){
-         node_algorithms::transfer
-            (p.pointed_node(), x.begin().pointed_node(), x.end().pointed_node());
-         size_traits &thist = this->priv_size_traits();
-         size_traits &xt = x.priv_size_traits();
-         thist.increase(xt.get_size());
-         xt.set_size(size_type(0));
-      }
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(&x != this);
+      node_ops::splice_all(p.pointed_node(), this->priv_size_traits(), x.get_root_node(), x.priv_size_traits());
    }
 
    //! <b>Requires</b>: p must be a valid iterator of *this.
@@ -942,12 +1178,8 @@ class list_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of this
    //!   list. Iterators of this list and all the references are not invalidated.
-   void splice(const_iterator p, list_impl&x, const_iterator new_ele) BOOST_NOEXCEPT
-   {
-      node_algorithms::transfer(p.pointed_node(), new_ele.pointed_node());
-      x.priv_size_traits().decrement();
-      this->priv_size_traits().increment();
-   }
+   BOOST_INTRUSIVE_FORCEINLINE void splice(const_iterator p, list_impl&x, const_iterator new_ele) BOOST_NOEXCEPT
+   {  node_ops::splice_one(p.pointed_node(), this->priv_size_traits(), new_ele.pointed_node(), x.priv_size_traits());   }
 
    //! <b>Requires</b>: p must be a valid iterator of *this.
    //!   f and e must point to elements contained in list x.
@@ -962,13 +1194,8 @@ class list_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of this
    //!   list. Iterators of this list and all the references are not invalidated.
-   void splice(const_iterator p, list_impl&x, const_iterator f, const_iterator e) BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(constant_time_size)
-         this->splice(p, x, f, e, node_algorithms::distance(f.pointed_node(), e.pointed_node()));
-      else
-         this->splice(p, x, f, e, 1);//intrusive::iterator_distance is a dummy value
-   }
+   BOOST_INTRUSIVE_FORCEINLINE void splice(const_iterator p, list_impl&x, const_iterator f, const_iterator e) BOOST_NOEXCEPT
+   {  node_ops::splice_range(p.pointed_node(), this->priv_size_traits(), f.pointed_node(), e.pointed_node(), x.priv_size_traits());   }
 
    //! <b>Requires</b>: p must be a valid iterator of *this.
    //!   f and e must point to elements contained in list x.
@@ -983,22 +1210,8 @@ class list_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of this
    //!   list. Iterators of this list and all the references are not invalidated.
-   void splice(const_iterator p, list_impl&x, const_iterator f, const_iterator e, size_type n) BOOST_NOEXCEPT
-   {
-      if(n){
-         BOOST_IF_CONSTEXPR(constant_time_size){
-            BOOST_INTRUSIVE_INVARIANT_ASSERT(n == node_algorithms::distance(f.pointed_node(), e.pointed_node()));
-            node_algorithms::transfer(p.pointed_node(), f.pointed_node(), e.pointed_node());
-            size_traits &thist = this->priv_size_traits();
-            size_traits &xt = x.priv_size_traits();
-            thist.increase(n);
-            xt.decrease(n);
-         }
-         else{
-            node_algorithms::transfer(p.pointed_node(), f.pointed_node(), e.pointed_node());
-         }
-      }
-   }
+   BOOST_INTRUSIVE_FORCEINLINE void splice(const_iterator p, list_impl&x, const_iterator f, const_iterator e, size_type n) BOOST_NOEXCEPT
+   {  node_ops::splice_range(p.pointed_node(), this->priv_size_traits(), f.pointed_node(), e.pointed_node(), n, x.priv_size_traits());   }
 
    //! <b>Effects</b>: This function sorts the list *this according to operator <.
    //!   The sort is stable, that is, the relative order of equivalent elements is preserved.
@@ -1011,7 +1224,7 @@ class list_impl
    //!
    //! <b>Complexity</b>: The number of comparisons is approximately N log N, where N
    //!   is the list's size.
-   void sort()
+   BOOST_INTRUSIVE_FORCEINLINE void sort()
    {  this->sort(value_less<value_type>());  }
 
    //! <b>Requires</b>: p must be a comparison function that induces a strict weak ordering
@@ -1032,29 +1245,12 @@ class list_impl
    template<class Predicate>
    void sort(Predicate p)
    {
-      if(node_traits::get_next(this->get_root_node())
-         != node_traits::get_previous(this->get_root_node())){
-         list_impl carry(this->priv_value_traits());
-         detail::array_initializer<list_impl, 64> counter(this->priv_value_traits());
-         int fill = 0;
-         while(!this->empty()){
-            carry.splice(carry.cbegin(), *this, this->cbegin());
-            int i = 0;
-            while(i < fill && !counter[i].empty()) {
-               counter[i].merge(carry, p);
-               carry.swap(counter[i++]);
-            }
-            carry.swap(counter[i]);
-            if(i == fill)
-               ++fill;
-         }
-         for (int i = 1; i < fill; ++i)
-            counter[i].merge(counter[i-1], p);
-         this->swap(counter[fill-1]);
-      }
+      detail::key_nodeptr_comp<Predicate, value_traits> comp(p, &this->priv_value_traits());
+      node_algorithms::sort(this->get_root_node(), comp);
    }
 
-   //! <b>Effects</b>: This function removes all of x's elements and inserts them
+   //! <b>Effects</b>: If &x == this, there are no effects. Otherwise, this function
+   //!   removes all of x's elements and inserts them
    //!   in order into *this according to operator <. The merge is stable;
    //!   that is, if an element from *this is equivalent to one from x, then the element
    //!   from *this will precede the one from x.
@@ -1065,15 +1261,15 @@ class list_impl
    //!   size() + x.size() - 1 comparisons.
    //!
    //! <b>Note</b>: Iterators and references are not invalidated
-   void merge(list_impl& x)
+   BOOST_INTRUSIVE_FORCEINLINE void merge(list_impl& x)
    { this->merge(x, value_less<value_type>()); }
 
    //! <b>Requires</b>: p must be a comparison function that induces a strict weak
    //!   ordering and both *this and x must be sorted according to that ordering
-   //!   The lists x and *this must be distinct.
    //!
-   //! <b>Effects</b>: This function removes all of x's elements and inserts them
-   //!   in order into *this. The merge is stable; that is, if an element from *this is
+   //! <b>Effects</b>: If &x == this, there are no effects. Otherwise, this function
+   //!   removes all of x's elements and inserts them in order into *this.
+   //!   The merge is stable; that is, if an element from *this is
    //!   equivalent to one from x, then the element from *this will precede the one from x.
    //!
    //! <b>Throws</b>: If the predicate throws. Basic guarantee.
@@ -1085,26 +1281,19 @@ class list_impl
    template<class Predicate>
    void merge(list_impl& x, Predicate p)
    {
-      const_iterator e(this->cend()), ex(x.cend());
-      const_iterator b(this->cbegin());
-      while(!x.empty()){
-         const_iterator ix(x.cbegin());
-         while (b != e && !p(*ix, *b)){
-            ++b;
-         }
-         if(b == e){
-            //Now transfer the rest to the end of the container
-            this->splice(e, x);
-            break;
-         }
-         else{
-            size_type n(0);
-            do{
-               ++ix; ++n;
-            } while(ix != ex && p(*ix, *b));
-            this->splice(b, x, x.begin(), ix, n);
-         }
+      if(BOOST_UNLIKELY(&x == this))
+         return;
+      detail::key_nodeptr_comp<Predicate, value_traits> comp(p, &this->priv_value_traits());
+      BOOST_INTRUSIVE_TRY{
+         node_algorithms::merge(this->get_root_node(), x.get_root_node(), comp);
       }
+      BOOST_INTRUSIVE_CATCH(...){
+         //All nodes of x have been moved to *this even if the predicate throws
+         node_ops::transfer_all_size(this->priv_size_traits(), x.priv_size_traits());
+         BOOST_INTRUSIVE_RETHROW;
+      }
+      BOOST_INTRUSIVE_CATCH_END
+      node_ops::transfer_all_size(this->priv_size_traits(), x.priv_size_traits());
    }
 
    //! <b>Effects</b>: Reverses the order of elements in the list.
@@ -1114,8 +1303,11 @@ class list_impl
    //! <b>Complexity</b>: This function is linear time.
    //!
    //! <b>Note</b>: Iterators and references are not invalidated
-   void reverse() BOOST_NOEXCEPT
-   {  node_algorithms::reverse(this->get_root_node());   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void reverse() BOOST_NOEXCEPT;
+   #else
+   using base_t::reverse;
+   #endif
 
    //! <b>Effects</b>: Removes all the elements that compare equal to value.
    //!   No destructors are called.
@@ -1126,7 +1318,7 @@ class list_impl
    //!
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
-   size_type remove(const_reference value) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE size_type remove(const_reference value)
    {  return this->remove_if(detail::equal_to_value<const_reference>(value));  }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
@@ -1143,7 +1335,7 @@ class list_impl
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
    template<class Disposer>
-   size_type remove_and_dispose(const_reference value, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE size_type remove_and_dispose(const_reference value, Disposer disposer)
    {  return this->remove_and_dispose_if(detail::equal_to_value<const_reference>(value), disposer);  }
 
    //! <b>Effects</b>: Removes all the elements for which a specified
@@ -1166,9 +1358,7 @@ class list_impl
          (node_traits::get_next(root_node), root_node, detail::key_nodeptr_comp<Pred, value_traits>(pred, &this->priv_value_traits()), info);
       //Invariants preserved by stable_partition so erase can be safely called
       //The first element might have changed so calculate it again
-      this->erase( const_iterator(node_traits::get_next(root_node), this->priv_value_traits_ptr())
-                 , const_iterator(info.beg_2st_partition, this->priv_value_traits_ptr())
-                 , info.num_1st_partition);
+      node_ops::erase(node_traits::get_next(root_node), info.beg_2st_partition, info.num_1st_partition, this->priv_size_traits());
       return info.num_1st_partition;
    }
 
@@ -1212,7 +1402,7 @@ class list_impl
    //!
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
-   size_type unique()
+   BOOST_INTRUSIVE_FORCEINLINE size_type unique()
    {  return this->unique_and_dispose(value_equal<value_type>(), detail::null_disposer());  }
 
    //! <b>Effects</b>: Removes adjacent duplicate elements or adjacent
@@ -1228,7 +1418,7 @@ class list_impl
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
    template<class BinaryPredicate>
-   size_type unique(BinaryPredicate pred)
+   BOOST_INTRUSIVE_FORCEINLINE size_type unique(BinaryPredicate pred)
    {  return this->unique_and_dispose(pred, detail::null_disposer());  }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
@@ -1246,7 +1436,7 @@ class list_impl
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
    template<class Disposer>
-   size_type unique_and_dispose(Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE size_type unique_and_dispose(Disposer disposer)
    {  return this->unique_and_dispose(value_equal<value_type>(), disposer);  }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
@@ -1361,35 +1551,11 @@ class list_impl
    //!
    //! <b>Note</b>: The method has no effect when asserts are turned off (e.g., with NDEBUG).
    //!   Experimental function, interface might change in future versions.
-   void check() const
-   {
-      const_node_ptr header_ptr = get_root_node();
-      // header's next and prev are never null
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_traits::get_next(header_ptr));
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_traits::get_previous(header_ptr));
-      // header's next and prev either both point to header (empty list) or neither does
-      BOOST_INTRUSIVE_INVARIANT_ASSERT((node_traits::get_next(header_ptr) == header_ptr)
-         == (node_traits::get_previous(header_ptr) == header_ptr));
-      if (node_traits::get_next(header_ptr) == header_ptr)
-      {
-         BOOST_IF_CONSTEXPR(constant_time_size)
-            BOOST_INTRUSIVE_INVARIANT_ASSERT(this->priv_size_traits().get_size() == 0);
-         return;
-      }
-      size_t node_count = 0; (void)node_count;
-      const_node_ptr p = header_ptr;
-      while (true)
-      {
-         const_node_ptr next_p = node_traits::get_next(p);
-         BOOST_INTRUSIVE_INVARIANT_ASSERT(next_p);
-         BOOST_INTRUSIVE_INVARIANT_ASSERT(node_traits::get_previous(next_p) == p);
-         p = next_p;
-         if (p == header_ptr) break;
-         ++node_count;
-      }
-      BOOST_IF_CONSTEXPR(constant_time_size)
-         BOOST_INTRUSIVE_INVARIANT_ASSERT(this->priv_size_traits().get_size() == node_count);
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void check() const;
+   #else
+   using base_t::check;
+   #endif
 
    friend bool operator==(const list_impl &x, const list_impl &y)
    {
@@ -1400,39 +1566,33 @@ class list_impl
       return ::boost::intrusive::algo_equal(x.cbegin(), x.cend(), y.cbegin(), y.cend());
    }
 
-   inline friend bool operator!=(const list_impl &x, const list_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator!=(const list_impl &x, const list_impl &y)
    {  return !(x == y); }
 
-   inline friend bool operator<(const list_impl &x, const list_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator<(const list_impl &x, const list_impl &y)
    {  return ::boost::intrusive::algo_lexicographical_compare(x.begin(), x.end(), y.begin(), y.end());  }
 
-   inline friend bool operator>(const list_impl &x, const list_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator>(const list_impl &x, const list_impl &y)
    {  return y < x;  }
 
-   inline friend bool operator<=(const list_impl &x, const list_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator<=(const list_impl &x, const list_impl &y)
    {  return !(y < x);  }
 
-   inline friend bool operator>=(const list_impl &x, const list_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator>=(const list_impl &x, const list_impl &y)
    {  return !(x < y);  }
 
-   inline friend void swap(list_impl &x, list_impl &y) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(list_impl &x, list_impl &y) BOOST_NOEXCEPT
    {  x.swap(y);  }
 
    /// @cond
 
    private:
+   //Updates sizes after all the elements of x have been moved to *this
    BOOST_INTRUSIVE_NO_DANGLING
    static list_impl &priv_container_from_end_iterator(const const_iterator &end_iterator) BOOST_NOEXCEPT
    {
       BOOST_INTRUSIVE_STATIC_ASSERT((has_container_from_iterator));
-      node_ptr p = end_iterator.pointed_node();
-      header_holder_type* h = header_holder_type::get_holder(p);
-      root_plus_size* r = detail::parent_from_member
-         < root_plus_size, header_holder_type>(h, &root_plus_size::m_header);
-      data_t *d = detail::parent_from_member<data_t, root_plus_size>
-         ( r, &data_t::root_plus_size_);
-      list_impl *s  = detail::parent_from_member<list_impl, data_t>(d, &list_impl::data_);
-      return *s;
+      return static_cast<list_impl&>(base_t::priv_base_from_end_node(end_iterator.pointed_node()));
    }
    /// @endcond
 };
@@ -1504,40 +1664,50 @@ class list
    typedef typename Base::iterator              iterator;
    typedef typename Base::const_iterator        const_iterator;
 
-   inline list()
+   BOOST_INTRUSIVE_FORCEINLINE list()
       :  Base()
    {}
 
-   inline explicit list(const value_traits &v_traits)
+   BOOST_INTRUSIVE_FORCEINLINE explicit list(const value_traits &v_traits)
       :  Base(v_traits)
    {}
 
    template<class Iterator>
-   inline list(Iterator b, Iterator e, const value_traits &v_traits = value_traits())
+   BOOST_INTRUSIVE_FORCEINLINE list(Iterator b, Iterator e, const value_traits &v_traits = value_traits())
       :  Base(b, e, v_traits)
    {}
 
-   inline list(BOOST_RV_REF(list) x)
+   BOOST_INTRUSIVE_FORCEINLINE list(BOOST_RV_REF(list) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline list& operator=(BOOST_RV_REF(list) x)
+   BOOST_INTRUSIVE_FORCEINLINE list& operator=(BOOST_RV_REF(list) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<list &>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(list &x, list &y)
+      BOOST_NOEXCEPT
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const list &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const list &src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(list) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(list) src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static list &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static list &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<list &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const list &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const list &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<const list &>(Base::container_from_end_iterator(end_iterator));   }
 };
 

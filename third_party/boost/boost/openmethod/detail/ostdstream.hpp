@@ -1,4 +1,4 @@
-// Copyright (c) 2018-2025 Jean-Louis Leroy
+// Copyright (c) 2017-2026 Jean-Louis Leroy
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -7,9 +7,10 @@
 #define BOOST_OPENMETHOD_DETAIL_OSTDSTREAM_HPP
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <charconv>
-#include <random>
 #include <string_view>
 
 namespace boost::openmethod {
@@ -43,8 +44,6 @@ struct ostderr : ostdstream {
     }
 };
 
-inline ostdstream cerr;
-
 inline auto operator<<(ostdstream& os, const char* str) -> ostdstream& {
     if (os.stream) {
         fputs(str, os.stream);
@@ -53,8 +52,8 @@ inline auto operator<<(ostdstream& os, const char* str) -> ostdstream& {
     return os;
 }
 
-inline auto
-operator<<(ostdstream& os, const std::string_view& view) -> ostdstream& {
+inline auto operator<<(ostdstream& os, const std::string_view& view)
+    -> ostdstream& {
     if (os.stream) {
         fwrite(view.data(), sizeof(*view.data()), view.length(), os.stream);
     }
@@ -66,8 +65,8 @@ inline auto operator<<(ostdstream& os, const void* value) -> ostdstream& {
     if (os.stream) {
         std::array<char, 20> str;
         auto end = std::to_chars(
-                       str.data(), str.data() + str.size(),
-                       reinterpret_cast<uintptr_t>(value), 16)
+            str.data(), str.data() + str.size(),
+            reinterpret_cast<uintptr_t>(value), 16)
                        .ptr;
         os << std::string_view(str.data(), end - str.data());
     }
@@ -79,8 +78,8 @@ inline auto operator<<(ostdstream& os, void (*value)()) -> ostdstream& {
     if (os.stream) {
         std::array<char, 20> str;
         auto end = std::to_chars(
-                       str.data(), str.data() + str.size(),
-                       reinterpret_cast<uintptr_t>(value), 16)
+            str.data(), str.data() + str.size(),
+            reinterpret_cast<uintptr_t>(value), 16)
                        .ptr;
         os << std::string_view(str.data(), end - str.data());
     }

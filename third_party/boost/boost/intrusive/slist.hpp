@@ -15,6 +15,7 @@
 #define BOOST_INTRUSIVE_SLIST_HPP
 
 #include <boost/intrusive/detail/config_begin.hpp>
+#include <boost/intrusive/detail/workaround.hpp>
 #include <boost/intrusive/intrusive_fwd.hpp>
 
 #include <boost/intrusive/detail/assert.hpp>
@@ -30,17 +31,19 @@
 #include <boost/intrusive/detail/mpl.hpp>
 #include <boost/intrusive/detail/iterator.hpp>
 #include <boost/intrusive/detail/slist_iterator.hpp>
-#include <boost/intrusive/detail/array_initializer.hpp>
 #include <boost/intrusive/detail/exception_disposer.hpp>
 #include <boost/intrusive/detail/equal_to_value.hpp>
 #include <boost/intrusive/detail/key_nodeptr_comp.hpp>
 #include <boost/intrusive/detail/simple_disposers.hpp>
 #include <boost/intrusive/detail/size_holder.hpp>
+#include <boost/intrusive/detail/parent_from_member.hpp>
+#include <boost/intrusive/detail/value_traits_holder.hpp>
 #include <boost/intrusive/detail/algorithm.hpp>
 #include <boost/intrusive/detail/value_functors.hpp>
 #include <boost/intrusive/detail/node_cloner_disposer.hpp>
 
 #include <boost/move/utility_core.hpp>
+#include <boost/move/adl_move_swap.hpp>
 
 #include <cstddef>   //std::size_t
 
@@ -52,6 +55,408 @@ namespace boost {
 namespace intrusive {
 
 /// @cond
+
+namespace detail {
+
+//Operations of slist_impl that only depend on the node type, the size holder,
+//the linear/cache_last options and the link mode
+//"header" is the header node of the list, "plast" points to the cached last node
+//(it's null if CacheLast is false) and "sz" is the size holder.
+template<class NodeTraits, class SizeTraits, bool Linear, bool CacheLast, bool SafeModeOrAutoUnlink>
+struct slist_node_ops
+{
+   typedef typename detail::if_c
+      < Linear
+      , linear_slist_algorithms<NodeTraits>
+      , circular_slist_algorithms<NodeTraits>
+      >::type                                      node_algorithms;
+   typedef typename NodeTraits::node_ptr           node_ptr;
+   typedef typename NodeTraits::const_node_ptr     const_node_ptr;
+   typedef typename SizeTraits::size_type          size_type;
+   static const bool constant_time_size = SizeTraits::constant_time_size;
+
+   static void init(node_ptr header, node_ptr *plast, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)plast;
+      node_algorithms::init_header(header);
+      sz.set_size(size_type(0));
+      BOOST_IF_CONSTEXPR(CacheLast){
+         *plast = header;
+      }
+   }
+
+   static size_type size(const_node_ptr header, const SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)header; (void)sz;
+      BOOST_IF_CONSTEXPR(constant_time_size)
+         return sz.get_size();
+      else
+         return size_type(node_algorithms::count(header) - 1u);
+   }
+
+   static void clear(node_ptr header, node_ptr *plast, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink){
+         node_algorithms::detach_and_dispose(header, detail::init_disposer<node_algorithms>());
+      }
+      slist_node_ops::init(header, plast, sz);
+   }
+
+   //Unlinks the node after prev_n and initializes it, if needed
+   static void erase_after(node_ptr prev_n, node_ptr *plast, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)plast;
+      node_ptr const to_erase(NodeTraits::get_next(prev_n));
+      (void)to_erase;
+      node_algorithms::unlink_after(prev_n);
+      BOOST_IF_CONSTEXPR(CacheLast){
+         if(to_erase == *plast){
+            *plast = prev_n;
+         }
+      }
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink)
+         node_algorithms::init(to_erase);
+      sz.decrement();
+   }
+
+   //Unlinks (bfp, lp) and initializes the nodes, if needed
+   static void erase_after(node_ptr bfp, node_ptr lp, node_ptr header, node_ptr *plast, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)header; (void)plast; (void)sz;
+      BOOST_IF_CONSTEXPR(CacheLast){
+         if(lp == node_algorithms::end_node(header)){
+            *plast = bfp;
+         }
+      }
+      node_ptr fp(NodeTraits::get_next(bfp));
+      node_algorithms::unlink_after(bfp, lp);
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink || constant_time_size){
+         while(fp != lp){
+            node_ptr to_erase(fp);
+            (void)to_erase;
+            fp = NodeTraits::get_next(fp);
+            BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink)
+               node_algorithms::init(to_erase);
+            sz.decrement();
+         }
+      }
+   }
+
+   //Unlinks (bfp, lp), with n == distance(next(bfp), lp), and initializes the nodes, if needed
+   static void erase_after(node_ptr bfp, node_ptr lp, size_type n, node_ptr header, node_ptr *plast, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)n; (void)header; (void)plast;
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_algorithms::distance(NodeTraits::get_next(bfp), lp) == n);
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink){
+         slist_node_ops::erase_after(bfp, lp, header, plast, sz);
+      }
+      else{
+         BOOST_IF_CONSTEXPR(CacheLast){
+            if(lp == node_algorithms::end_node(header)){
+               *plast = bfp;
+            }
+         }
+         node_algorithms::unlink_after(bfp, lp);
+         sz.decrease(n);
+      }
+   }
+
+   //Transfers all the nodes of the list x (non-empty) after prev_n,
+   //returns the previous last node of x
+   static node_ptr splice_after_all
+      ( node_ptr prev_n, node_ptr header, node_ptr *plast, SizeTraits &sz
+      , node_ptr xheader, node_ptr *xplast, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      (void)header; (void)plast; (void)xplast;
+      node_ptr last_x_n;
+      BOOST_IF_CONSTEXPR(CacheLast){
+         last_x_n = *xplast;
+         *xplast = xheader;
+         if(NodeTraits::get_next(prev_n) == node_algorithms::end_node(header)){
+            *plast = last_x_n;
+         }
+      }
+      else{
+         last_x_n = node_algorithms::get_previous_node(xheader, node_algorithms::end_node(xheader));
+      }
+      node_algorithms::transfer_after(prev_n, xheader, last_x_n);
+      sz.increase(xsz.get_size());
+      xsz.set_size(size_type(0));
+      return last_x_n;
+   }
+
+   //Transfers (before_f_n, before_l_n] from x after prev_pos_n
+   static void splice_after
+      ( node_ptr prev_pos_n, node_ptr header, node_ptr *plast
+      , node_ptr before_f_n, node_ptr before_l_n, node_ptr xheader, node_ptr *xplast) BOOST_NOEXCEPT
+   {
+      (void)header; (void)plast; (void)xheader; (void)xplast;
+      node_algorithms::transfer_after(prev_pos_n, before_f_n, before_l_n);
+      BOOST_IF_CONSTEXPR(CacheLast){
+         if(before_f_n != before_l_n){
+            if(NodeTraits::get_next(before_l_n) == node_algorithms::end_node(header)){
+               *plast = before_l_n;
+            }
+            if(NodeTraits::get_next(before_f_n) == node_algorithms::end_node(xheader)){
+               *xplast = before_f_n;
+            }
+         }
+      }
+   }
+
+   //Transfers (before_f_n, before_l_n] from x after prev_pos_n, n == distance(before_f_n, before_l_n)
+   static void splice_after
+      ( node_ptr prev_pos_n, node_ptr header, node_ptr *plast, SizeTraits &sz
+      , node_ptr before_f_n, node_ptr before_l_n, size_type n
+      , node_ptr xheader, node_ptr *xplast, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      (void)n;
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_algorithms::distance(before_f_n, before_l_n) == n);
+      slist_node_ops::splice_after(prev_pos_n, header, plast, before_f_n, before_l_n, xheader, xplast);
+      sz.increase(n);
+      xsz.decrease(n);
+   }
+
+   //Transfers (before_f_n, before_l_n] from x after prev_pos_n
+   static void splice_after
+      ( node_ptr prev_pos_n, node_ptr header, node_ptr *plast, SizeTraits &sz
+      , node_ptr before_f_n, node_ptr before_l_n
+      , node_ptr xheader, node_ptr *xplast, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      (void)sz; (void)xsz;
+      BOOST_IF_CONSTEXPR(constant_time_size)
+         slist_node_ops::splice_after
+            ( prev_pos_n, header, plast, sz, before_f_n, before_l_n
+            , size_type(node_algorithms::distance(before_f_n, before_l_n)), xheader, xplast, xsz);
+      else
+         slist_node_ops::splice_after(prev_pos_n, header, plast, before_f_n, before_l_n, xheader, xplast);
+   }
+
+   //Links [first_n, before_l_n] after prev_pos_n
+   static void incorporate_after(node_ptr prev_pos_n, node_ptr first_n, node_ptr before_l_n, node_ptr *plast) BOOST_NOEXCEPT
+   {
+      (void)plast;
+      BOOST_IF_CONSTEXPR(CacheLast){
+         if(prev_pos_n == *plast){
+            *plast = before_l_n;
+         }
+      }
+      node_algorithms::incorporate_after(prev_pos_n, first_n, before_l_n);
+   }
+
+   //Links [first_n, before_l_n] after prev_pos_n, n == distance(first_n, before_l_n) + 1
+   static void incorporate_after(node_ptr prev_pos_n, node_ptr first_n, node_ptr before_l_n, size_type n, node_ptr *plast, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      if(n){
+         BOOST_INTRUSIVE_INVARIANT_ASSERT(size_type(node_algorithms::distance(first_n, before_l_n) + 1u) == n);
+         slist_node_ops::incorporate_after(prev_pos_n, first_n, before_l_n, plast);
+         sz.increase(n);
+      }
+   }
+
+   //Links [first_n, before_l_n] after prev_pos_n
+   static void incorporate_after(node_ptr prev_pos_n, node_ptr first_n, node_ptr before_l_n, node_ptr *plast, SizeTraits &sz) BOOST_NOEXCEPT
+   {
+      (void)sz;
+      BOOST_IF_CONSTEXPR(constant_time_size)
+         slist_node_ops::incorporate_after
+            (prev_pos_n, first_n, before_l_n, size_type(node_algorithms::distance(first_n, before_l_n) + 1u), plast, sz);
+      else
+         slist_node_ops::incorporate_after(prev_pos_n, first_n, before_l_n, plast);
+   }
+
+   static void reverse(node_ptr header, node_ptr *plast) BOOST_NOEXCEPT
+   {
+      (void)plast;
+      BOOST_IF_CONSTEXPR(CacheLast){
+         if(!node_algorithms::is_empty(header)){
+            *plast = NodeTraits::get_next(header);
+         }
+      }
+      slist_node_ops::priv_reverse(header, detail::bool_<Linear>());
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE static void shift_backwards(node_ptr header, node_ptr *plast, std::size_t n) BOOST_NOEXCEPT
+   {
+      slist_node_ops::priv_shift_backwards(header, plast, n, detail::bool_<Linear>());
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE static void shift_forward(node_ptr header, node_ptr *plast, std::size_t n) BOOST_NOEXCEPT
+   {
+      slist_node_ops::priv_shift_forward(header, plast, n, detail::bool_<Linear>());
+   }
+
+   //Swaps the nodes of both lists
+   static void swap(node_ptr header, node_ptr *plast, node_ptr xheader, node_ptr *xplast) BOOST_NOEXCEPT
+   {
+      (void)plast; (void)xplast;
+      BOOST_IF_CONSTEXPR(CacheLast){
+         slist_node_ops::priv_swap_cache_last(header, plast, xheader, xplast);
+      }
+      else{
+         slist_node_ops::priv_swap_lists(header, xheader, detail::bool_<Linear>());
+      }
+   }
+
+   //Updates sizes and the cached last node of x after transferring all its nodes
+   static void transfer_all(SizeTraits &sz, node_ptr xheader, node_ptr *xplast, SizeTraits &xsz) BOOST_NOEXCEPT
+   {
+      (void)xheader; (void)xplast;
+      sz.increase(xsz.get_size());
+      xsz.set_size(size_type(0));
+      BOOST_IF_CONSTEXPR(CacheLast){
+         *xplast = xheader;
+      }
+   }
+
+   static void update_last_node(node_ptr header, node_ptr *plast) BOOST_NOEXCEPT
+   {
+      const node_ptr end_node = node_algorithms::end_node(header);
+      node_ptr l = header;
+      for(node_ptr n = NodeTraits::get_next(l); n != end_node; n = NodeTraits::get_next(n)){
+         l = n;
+      }
+      *plast = l;
+   }
+
+   static void check(const_node_ptr header_ptr, const_node_ptr last, const SizeTraits &sz)
+   {
+      (void)last; (void)sz;
+      const_node_ptr const first_p = NodeTraits::get_next(header_ptr);
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(Linear || first_p);
+      if (first_p == (Linear ? const_node_ptr() : header_ptr))
+      {
+         BOOST_INTRUSIVE_INVARIANT_ASSERT(!constant_time_size || sz.get_size() == 0);
+         return;
+      }
+      size_type node_count = 0; (void)node_count;
+      const_node_ptr p = header_ptr;
+      while (true)
+      {
+         const_node_ptr next_p = NodeTraits::get_next(p);
+         BOOST_IF_CONSTEXPR(!Linear)
+         {
+            BOOST_INTRUSIVE_INVARIANT_ASSERT(next_p);
+         }
+         else
+         {
+            BOOST_INTRUSIVE_INVARIANT_ASSERT(next_p != header_ptr);
+         }
+         if ((!Linear && next_p == header_ptr) || (Linear && !next_p))
+         {
+            BOOST_INTRUSIVE_INVARIANT_ASSERT(!CacheLast || last == p);
+            break;
+         }
+         p = next_p;
+         ++node_count;
+      }
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(!constant_time_size || sz.get_size() == node_count);
+   }
+
+   private:
+   BOOST_INTRUSIVE_FORCEINLINE static void priv_reverse(node_ptr header, detail::bool_<false>)
+   {  node_algorithms::reverse(header);   }
+
+   static void priv_reverse(node_ptr header, detail::bool_<true>)
+   {
+      node_ptr new_first = node_algorithms::reverse(NodeTraits::get_next(header));
+      NodeTraits::set_next(header, new_first);
+   }
+
+   static void priv_shift_backwards(node_ptr header, node_ptr *plast, std::size_t n, detail::bool_<false>)
+   {
+      (void)plast;
+      node_ptr l = node_algorithms::move_forward(header, n);
+      (void)l;
+      BOOST_IF_CONSTEXPR(CacheLast){
+         if(l){
+            *plast = l;
+         }
+      }
+   }
+
+   static void priv_shift_backwards(node_ptr header, node_ptr *plast, std::size_t n, detail::bool_<true>)
+   {
+      (void)plast;
+      typename node_algorithms::node_pair ret(
+         node_algorithms::move_first_n_forward(NodeTraits::get_next(header), n));
+      if(ret.first){
+         NodeTraits::set_next(header, ret.first);
+         BOOST_IF_CONSTEXPR(CacheLast){
+            *plast = ret.second;
+         }
+      }
+   }
+
+   static void priv_shift_forward(node_ptr header, node_ptr *plast, std::size_t n, detail::bool_<false>)
+   {
+      (void)plast;
+      node_ptr l = node_algorithms::move_backwards(header, n);
+      (void)l;
+      BOOST_IF_CONSTEXPR(CacheLast){
+         if(l){
+            *plast = l;
+         }
+      }
+   }
+
+   static void priv_shift_forward(node_ptr header, node_ptr *plast, std::size_t n, detail::bool_<true>)
+   {
+      (void)plast;
+      typename node_algorithms::node_pair ret(
+         node_algorithms::move_first_n_backwards(NodeTraits::get_next(header), n));
+      if(ret.first){
+         NodeTraits::set_next(header, ret.first);
+         BOOST_IF_CONSTEXPR(CacheLast){
+            *plast = ret.second;
+         }
+      }
+   }
+
+   static void priv_swap_cache_last(node_ptr this_bfirst, node_ptr *this_plast, node_ptr other_bfirst, node_ptr *other_plast)
+   {
+      bool other_was_empty = false;
+      if(node_algorithms::is_empty(this_bfirst)){
+         //Check if both are empty or
+         if(node_algorithms::is_empty(other_bfirst))
+            return;
+         //If this is empty swap pointers
+         node_ptr tmp_bfirst = this_bfirst;
+         node_ptr *tmp_plast = this_plast;
+         this_bfirst = other_bfirst;
+         this_plast  = other_plast;
+         other_bfirst = tmp_bfirst;
+         other_plast  = tmp_plast;
+         other_was_empty = true;
+      }
+      else{
+         other_was_empty = node_algorithms::is_empty(other_bfirst);
+      }
+
+      //Precondition: this is not empty
+      node_ptr other_old_last(*other_plast);
+      node_ptr this_old_last(*this_plast);
+
+      //Move all nodes from this to other's beginning
+      node_algorithms::transfer_after(other_bfirst, this_bfirst, this_old_last);
+      *other_plast = this_old_last;
+
+      if(other_was_empty){
+         *this_plast = this_bfirst;
+      }
+      else{
+         //Move trailing nodes from other to this
+         node_algorithms::transfer_after(this_bfirst, this_old_last, other_old_last);
+         *this_plast = other_old_last;
+      }
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE static void priv_swap_lists(node_ptr this_node, node_ptr other_node, detail::bool_<false>)
+   {  node_algorithms::swap_nodes(this_node, other_node); }
+
+   BOOST_INTRUSIVE_FORCEINLINE static void priv_swap_lists(node_ptr this_node, node_ptr other_node, detail::bool_<true>)
+   {  node_algorithms::swap_trailing_nodes(this_node, other_node); }
+};
 
 template<class HeaderHolder, class NodePtr, bool>
 struct header_holder_plus_last
@@ -65,6 +470,154 @@ struct header_holder_plus_last<HeaderHolder, NodePtr, false>
 {
    HeaderHolder header_holder_;
 };
+
+//Base class of slist_impl that holds the header, the size and the cached last node.
+//Its members only depend on the node type, the header holder, the size type, the
+//linear/cache_last options and the link mode (not on ValueTraits), so that they are
+//instantiated only once for all slists that share the same node type.
+template< class NodeTraits, class HeaderHolder, class SizeType, bool ConstantTimeSize
+        , bool Linear, bool CacheLast, bool SafeModeOrAutoUnlink>
+class slist_node_base
+{
+   public:
+   typedef SizeType                                            size_type;
+
+   protected:
+   typedef size_holder<ConstantTimeSize, SizeType>             size_traits;
+   typedef slist_node_ops
+      <NodeTraits, size_traits, Linear, CacheLast, SafeModeOrAutoUnlink>   node_ops;
+   typedef typename node_ops::node_algorithms                  node_algorithms;
+   typedef typename NodeTraits::node_ptr                       node_ptr;
+   typedef typename NodeTraits::const_node_ptr                 const_node_ptr;
+   typedef HeaderHolder                                        header_holder_type;
+   typedef header_holder_plus_last
+      <header_holder_type, node_ptr, CacheLast>                header_holder_plus_last_t;
+
+   struct BOOST_INTRUSIVE_EMPTY_BASES root_plus_size
+      :  public size_traits
+      ,  public header_holder_plus_last_t
+   {} root_plus_size_;
+
+   BOOST_INTRUSIVE_FORCEINLINE slist_node_base() BOOST_NOEXCEPT
+   {  this->set_default_constructed_state();  }
+
+   ~slist_node_base()
+   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
+      requires (SafeModeOrAutoUnlink)
+   #endif
+   {
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink){
+         node_ops::clear(this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits());
+         node_algorithms::init(this->get_root_node());
+      }
+   }
+
+   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
+   //Default destructor for normal links (allows conditional triviality)
+   ~slist_node_base() requires (!SafeModeOrAutoUnlink) = default;
+   #endif
+
+   BOOST_INTRUSIVE_FORCEINLINE void set_default_constructed_state() BOOST_NOEXCEPT
+   {  node_ops::init(this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr get_root_node() BOOST_NOEXCEPT
+   { return root_plus_size_.header_holder_.get_node(); }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_node_ptr get_root_node() const BOOST_NOEXCEPT
+   { return root_plus_size_.header_holder_.get_node(); }
+
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr get_end_node() BOOST_NOEXCEPT
+   {  return node_algorithms::end_node(this->get_root_node());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_node_ptr get_end_node() const BOOST_NOEXCEPT
+   {  return node_algorithms::end_node(this->get_root_node());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE size_traits &priv_size_traits() BOOST_NOEXCEPT
+   {  return root_plus_size_;  }
+
+   BOOST_INTRUSIVE_FORCEINLINE const size_traits &priv_size_traits() const BOOST_NOEXCEPT
+   {  return root_plus_size_;  }
+
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr get_last_node() BOOST_NOEXCEPT
+   {  return this->get_last_node(detail::bool_<CacheLast>());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_node_ptr get_last_node() const BOOST_NOEXCEPT
+   {  return this->get_last_node(detail::bool_<CacheLast>());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void set_last_node(node_ptr n) BOOST_NOEXCEPT
+   {  return this->set_last_node(n, detail::bool_<CacheLast>());  }
+
+   //Pointer to the cached last node, null if CacheLast is false
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr *priv_last_ptr() BOOST_NOEXCEPT
+   {  return this->priv_last_ptr(detail::bool_<CacheLast>());  }
+
+   //Obtains the base from the header holder of the end node
+   static slist_node_base &priv_base_from_end_node(node_ptr p) BOOST_NOEXCEPT
+   {
+      header_holder_type* h = header_holder_type::get_holder(p);
+      header_holder_plus_last_t* hpl = detail::parent_from_member< header_holder_plus_last_t, header_holder_type>
+                                         (h, &header_holder_plus_last_t::header_holder_);
+      root_plus_size* r = static_cast< root_plus_size* >(hpl);
+      return *detail::parent_from_member<slist_node_base, root_plus_size>(r, &slist_node_base::root_plus_size_);
+   }
+
+   private:
+   //noncopyable
+   slist_node_base(const slist_node_base &);
+   slist_node_base &operator=(const slist_node_base &);
+
+   BOOST_INTRUSIVE_FORCEINLINE static node_ptr *priv_last_ptr(detail::bool_<false>) BOOST_NOEXCEPT
+   {  return 0;  }
+
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr *priv_last_ptr(detail::bool_<true>) BOOST_NOEXCEPT
+   {  return &root_plus_size_.last_;  }
+
+   inline static node_ptr get_last_node(detail::bool_<false>) BOOST_NOEXCEPT
+   {
+      //This function shall not be used if cache_last is not true
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(CacheLast);
+      return node_ptr();
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE static void set_last_node(node_ptr , detail::bool_<false>) BOOST_NOEXCEPT
+   {
+      //This function shall not be used if cache_last is not true
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(CacheLast);
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr get_last_node(detail::bool_<true>) BOOST_NOEXCEPT
+   {  return node_ptr(root_plus_size_.last_);  }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_node_ptr get_last_node(detail::bool_<true>) const BOOST_NOEXCEPT
+   {  return const_node_ptr(root_plus_size_.last_);  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void set_last_node(node_ptr n, detail::bool_<true>) BOOST_NOEXCEPT
+   {  root_plus_size_.last_ = n;  }
+
+   public:
+   BOOST_INTRUSIVE_FORCEINLINE size_type size() const BOOST_NOEXCEPT
+   {  return node_ops::size(this->get_root_node(), this->priv_size_traits());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE bool empty() const BOOST_NOEXCEPT
+   {  return node_algorithms::is_empty(this->get_root_node()); }
+
+   BOOST_INTRUSIVE_FORCEINLINE void clear() BOOST_NOEXCEPT
+   {  node_ops::clear(this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void shift_backwards(size_type n = 1) BOOST_NOEXCEPT
+   {  node_ops::shift_backwards(this->get_root_node(), this->priv_last_ptr(), std::size_t(n));  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void shift_forward(size_type n = 1) BOOST_NOEXCEPT
+   {  node_ops::shift_forward(this->get_root_node(), this->priv_last_ptr(), std::size_t(n));  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void reverse() BOOST_NOEXCEPT
+   {  node_ops::reverse(this->get_root_node(), this->priv_last_ptr());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void check() const
+   {  node_ops::check(this->get_root_node(), CacheLast ? this->get_last_node() : const_node_ptr(), this->priv_size_traits());  }
+};
+
+}  //namespace detail{
 
 struct default_slist_hook_applier
 {  template <class T> struct apply{ typedef typename T::default_slist_hook type;  };  };
@@ -121,14 +674,25 @@ template<class T, class ...Options>
 #else
 template<class ValueTraits, class SizeType, std::size_t BoolFlags, typename HeaderHolder>
 #endif
-class slist_impl
+class BOOST_INTRUSIVE_EMPTY_BASES slist_impl
+   /// @cond
+   : public detail::value_traits_holder<ValueTraits>
+   , public detail::slist_node_base
+      < typename ValueTraits::node_traits
+      , typename detail::get_header_holder_type<ValueTraits, HeaderHolder>::type
+      , SizeType
+      , 0 != (BoolFlags & slist_bool_flags::constant_time_size_pos)
+      , 0 != (BoolFlags & slist_bool_flags::linear_pos)
+      , 0 != (BoolFlags & slist_bool_flags::cache_last_pos)
+      , is_safe_autounlink<ValueTraits::link_mode>::value>
+   /// @endcond
 {
    //Public typedefs
    public:
    typedef ValueTraits                                               value_traits;
    typedef typename value_traits::pointer                            pointer;
    typedef typename value_traits::const_pointer                      const_pointer;
-   typedef typename pointer_traits<pointer>::element_type            value_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename pointer_traits<pointer>::element_type)   value_type;
    typedef typename pointer_traits<pointer>::reference               reference;
    typedef typename pointer_traits<const_pointer>::reference         const_reference;
    typedef typename pointer_traits<pointer>::difference_type         difference_type;
@@ -157,12 +721,18 @@ class slist_impl
 
    /// @cond
    private:
+   typedef detail::slist_node_base
+      < node_traits, header_holder_type, SizeType, constant_time_size, linear, cache_last
+      , is_safe_autounlink<ValueTraits::link_mode>::value>        base_t;
+   typedef detail::value_traits_holder<ValueTraits>                vtraits_holder_t;
    typedef detail::size_holder<constant_time_size, size_type>        size_traits;
 
    //noncopyable
    BOOST_MOVABLE_BUT_NOT_COPYABLE(slist_impl)
 
    static const bool safemode_or_autounlink = is_safe_autounlink<value_traits::link_mode>::value;
+
+   typedef detail::slist_node_ops<node_traits, size_traits, linear, cache_last, safemode_or_autounlink> node_ops;
 
    //Constant-time size is incompatible with auto-unlink hooks!
    BOOST_INTRUSIVE_STATIC_ASSERT(!(constant_time_size && ((int)value_traits::link_mode == (int)auto_unlink)));
@@ -171,91 +741,16 @@ class slist_impl
    //A list with cached last node is incompatible with auto-unlink hooks!
    BOOST_INTRUSIVE_STATIC_ASSERT(!(cache_last && ((int)value_traits::link_mode == (int)auto_unlink)));
 
-   inline node_ptr get_end_node()
-   {  return node_algorithms::end_node(this->get_root_node());  }
+   BOOST_INTRUSIVE_FORCEINLINE const value_traits &priv_value_traits() const
+   {  return *this;  }
 
-   inline const_node_ptr get_end_node() const
-   {  return node_algorithms::end_node(this->get_root_node());  }
-
-   inline node_ptr get_root_node()
-   { return data_.root_plus_size_.header_holder_.get_node(); }
-
-   inline const_node_ptr get_root_node() const
-   { return data_.root_plus_size_.header_holder_.get_node(); }
-
-   inline node_ptr get_last_node()
-   {  return this->get_last_node(detail::bool_<cache_last>());  }
-
-   inline const_node_ptr get_last_node() const
-   {  return this->get_last_node(detail::bool_<cache_last>());  }
-
-   inline void set_last_node(node_ptr n)
-   {  return this->set_last_node(n, detail::bool_<cache_last>());  }
-
-   inline static node_ptr get_last_node(detail::bool_<false>)
-   {
-      //This function shall not be used if cache_last is not true
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(cache_last);
-      return node_ptr();
-   }
-
-   inline static void set_last_node(node_ptr , detail::bool_<false>)
-   {
-      //This function shall not be used if cache_last is not true
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(cache_last);
-   }
-
-   inline node_ptr get_last_node(detail::bool_<true>)
-   {  return node_ptr(data_.root_plus_size_.last_);  }
-
-   inline const_node_ptr get_last_node(detail::bool_<true>) const
-   {  return const_node_ptr(data_.root_plus_size_.last_);  }
-
-   inline void set_last_node(node_ptr n, detail::bool_<true>)
-   {  data_.root_plus_size_.last_ = n;  }
-
-   void set_default_constructed_state()
-   {
-      node_algorithms::init_header(this->get_root_node());
-      this->priv_size_traits().set_size(size_type(0));
-      BOOST_IF_CONSTEXPR(cache_last){
-         this->set_last_node(this->get_root_node());
-      }
-   }
-
-   typedef header_holder_plus_last<header_holder_type, node_ptr, cache_last> header_holder_plus_last_t;
-   struct root_plus_size
-      :  public size_traits
-      ,  public header_holder_plus_last_t
-   {};
-
-   struct data_t
-      :  public value_traits
-   {
-      typedef typename slist_impl::value_traits value_traits;
-      explicit data_t(const value_traits &val_traits)
-         :  value_traits(val_traits)
-      {}
-
-      root_plus_size root_plus_size_;
-   } data_;
-
-   inline size_traits &priv_size_traits()
-   {  return data_.root_plus_size_;  }
-
-   inline const size_traits &priv_size_traits() const
-   {  return data_.root_plus_size_;  }
-
-   inline const value_traits &priv_value_traits() const
-   {  return data_;  }
-
-   inline value_traits &priv_value_traits()
-   {  return data_;  }
+   BOOST_INTRUSIVE_FORCEINLINE value_traits &priv_value_traits()
+   {  return *this;  }
 
    typedef typename boost::intrusive::value_traits_pointers
       <ValueTraits>::const_value_traits_ptr const_value_traits_ptr;
 
-   inline const_value_traits_ptr priv_value_traits_ptr() const
+   BOOST_INTRUSIVE_FORCEINLINE const_value_traits_ptr priv_value_traits_ptr() const
    {  return pointer_traits<const_value_traits_ptr>::pointer_to(this->priv_value_traits());  }
 
    /// @endcond
@@ -281,7 +776,7 @@ class slist_impl
    //! <b>Warning</b>: Experimental function, don't use it!
    slist_impl( node_ptr f, node_ptr before_l
              , size_type n, const value_traits &v_traits = value_traits())
-      :  data_(v_traits)
+      :  vtraits_holder_t(v_traits), base_t()
    {
       if(n){
          this->priv_size_traits().set_size(n);
@@ -304,9 +799,9 @@ class slist_impl
    //!
    //! <b>Throws</b>: If value_traits::node_traits::node
    //!   constructor throws (this does not happen with predefined Boost.Intrusive hooks).
-   slist_impl()
-      :  data_(value_traits())
-   {  this->set_default_constructed_state(); }
+   BOOST_INTRUSIVE_FORCEINLINE slist_impl()
+      :  vtraits_holder_t(value_traits()), base_t()
+   {}
 
    //! <b>Effects</b>: constructs an empty list.
    //!
@@ -314,9 +809,9 @@ class slist_impl
    //!
    //! <b>Throws</b>: If value_traits::node_traits::node
    //!   constructor throws (this does not happen with predefined Boost.Intrusive hooks).
-   explicit slist_impl(const value_traits &v_traits)
-      :  data_(v_traits)
-   {  this->set_default_constructed_state(); }
+   BOOST_INTRUSIVE_FORCEINLINE explicit slist_impl(const value_traits &v_traits)
+      :  vtraits_holder_t(v_traits), base_t()
+   {}
 
    //! <b>Requires</b>: Dereferencing iterator must yield an lvalue of type value_type.
    //!
@@ -328,7 +823,7 @@ class slist_impl
    //!   constructor throws (this does not happen with predefined Boost.Intrusive hooks).
    template<class Iterator>
    slist_impl(Iterator b, Iterator e, const value_traits &v_traits = value_traits())
-      :  data_(v_traits)
+      :  vtraits_holder_t(v_traits), base_t()
    {
       this->set_default_constructed_state();
       //nothrow, no need to rollback to release elements on exception
@@ -345,17 +840,46 @@ class slist_impl
    //!   move constructor throws (this does not happen with predefined Boost.Intrusive hooks)
    //!   or the move constructor of value traits throws.
    slist_impl(BOOST_RV_REF(slist_impl) x)
-      : data_(::boost::move(x.priv_value_traits()))
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<value_traits>::value)
+      :  vtraits_holder_t(::boost::move(x.priv_value_traits())), base_t()
    {
       this->set_default_constructed_state();
-      //nothrow, no need to rollback to release elements on exception
-      this->swap(x);
+      //Only the nodes and the size: swap() would also exchange the value traits
+      node_ops::swap(this->get_root_node(), this->priv_last_ptr(), x.get_root_node(), x.priv_last_ptr());
+      this->priv_size_traits().swap(x.priv_size_traits());
    }
 
-   //! <b>Effects</b>: Equivalent to swap
+   //! <b>Effects</b>: Unlinks the elements of *this (as clear()), move assigns the value
+   //!   traits of x and links the nodes of x to *this. x is left empty and keeps valid
+   //!   value traits (see the requirements of the value traits). If &x == this, there
+   //!   are no effects.
    //!
+   //! <b>Complexity</b>: Linear to the elements of *this if it's a safe-mode or an
+   //!   auto-unlink value, constant otherwise.
+   //!
+   //! <b>Throws</b>: If the move assignment of the value traits throws. Then *this is
+   //!   empty and x keeps its elements.
+   //!
+   //! <b>Note</b>: If BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS is defined, it is equivalent to swap(x)
+   //!   (the behavior before Boost 1.93).
    slist_impl& operator=(BOOST_RV_REF(slist_impl) x)
-   {  this->swap(x); return *this;  }
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<value_traits>::value)
+   #endif
+   {
+      #if defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      this->swap(x);
+      #else
+      if(BOOST_LIKELY(this != &x)){
+         this->clear();
+         this->priv_value_traits() = ::boost::move(x.priv_value_traits());
+         //*this is empty: x is left empty
+         node_ops::swap(this->get_root_node(), this->priv_last_ptr(), x.get_root_node(), x.priv_last_ptr());
+         this->priv_size_traits().swap(x.priv_size_traits());
+      }
+      #endif
+      return *this;
+   }
 
    //! <b>Effects</b>: If it's a safe-mode
    //!   or auto-unlink value, the destructor does nothing
@@ -366,20 +890,8 @@ class slist_impl
    //!
    //! <b>Complexity</b>: Linear to the number of elements in the list, if
    //!   it's a safe-mode or auto-unlink value. Otherwise constant.
-   ~slist_impl()
-   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
-      requires (ValueTraits::link_mode != normal_link)
-   #endif
-   {
-      BOOST_IF_CONSTEXPR(is_safe_autounlink<ValueTraits::link_mode>::value){
-         this->clear();
-         node_algorithms::init(this->get_root_node());
-      }
-   }
-
-   #if !defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED) && defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
-   //Default destructor for normal links (allows conditional triviality)
-   ~slist_impl() requires (ValueTraits::link_mode == normal_link) = default;
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   ~slist_impl();
    #endif
 
    //! <b>Effects</b>: Erases all the elements of the container.
@@ -390,15 +902,11 @@ class slist_impl
    //!   if it's a safe-mode or auto-unlink value_type. Constant time otherwise.
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the erased elements.
-   void clear() BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(safemode_or_autounlink){
-         this->clear_and_dispose(detail::null_disposer());
-      }
-      else{
-         this->set_default_constructed_state();
-      }
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void clear() BOOST_NOEXCEPT;
+   #else
+   using base_t::clear;
+   #endif
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
    //!
@@ -415,7 +923,7 @@ class slist_impl
    {
       node_algorithms::detach_and_dispose
          ( this->get_root_node()
-         , detail::node_disposer<Disposer, value_traits, CommonSListAlgorithms>
+         , typename detail::get_node_disposer<Disposer, value_traits, CommonSListAlgorithms>::type
                (disposer, &this->priv_value_traits()) );
       this->set_default_constructed_state();
    }
@@ -474,8 +982,8 @@ class slist_impl
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the erased element.
-   void pop_front() BOOST_NOEXCEPT
-   {  return this->pop_front_and_dispose(detail::null_disposer());   }
+   BOOST_INTRUSIVE_FORCEINLINE void pop_front() BOOST_NOEXCEPT
+   {  node_ops::erase_after(this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits());  }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
    //!
@@ -508,7 +1016,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline reference front() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE reference front() BOOST_NOEXCEPT
    { return *this->priv_value_traits().to_value_ptr(node_traits::get_next(this->get_root_node())); }
 
    //! <b>Effects</b>: Returns a const_reference to the first element of the list.
@@ -516,7 +1024,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_reference front() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_reference front() const BOOST_NOEXCEPT
    { return *this->priv_value_traits().to_value_ptr(detail::uncast(node_traits::get_next(this->get_root_node()))); }
 
    //! <b>Effects</b>: Returns a reference to the last element of the list.
@@ -552,7 +1060,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline iterator begin() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator begin() BOOST_NOEXCEPT
    { return iterator (node_traits::get_next(this->get_root_node()), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns a const_iterator to the first element contained in the list.
@@ -560,7 +1068,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator begin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator begin() const BOOST_NOEXCEPT
    { return const_iterator (node_traits::get_next(this->get_root_node()), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns a const_iterator to the first element contained in the list.
@@ -568,7 +1076,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator cbegin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator cbegin() const BOOST_NOEXCEPT
    { return const_iterator(node_traits::get_next(this->get_root_node()), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns an iterator to the end of the list.
@@ -576,7 +1084,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline iterator end() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator end() BOOST_NOEXCEPT
    { return iterator(this->get_end_node(), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns a const_iterator to the end of the list.
@@ -584,7 +1092,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator end() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator end() const BOOST_NOEXCEPT
    { return const_iterator(detail::uncast(this->get_end_node()), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns a const_iterator to the end of the list.
@@ -592,7 +1100,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator cend() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator cend() const BOOST_NOEXCEPT
    { return this->end(); }
 
    //! <b>Effects</b>: Returns an iterator that points to a position
@@ -601,7 +1109,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline iterator before_begin() BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator before_begin() BOOST_NOEXCEPT
    { return iterator(this->get_root_node(), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns an iterator that points to a position
@@ -610,7 +1118,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator before_begin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator before_begin() const BOOST_NOEXCEPT
    { return const_iterator(detail::uncast(this->get_root_node()), this->priv_value_traits_ptr()); }
 
    //! <b>Effects</b>: Returns an iterator that points to a position
@@ -619,7 +1127,7 @@ class slist_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   inline const_iterator cbefore_begin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator cbefore_begin() const BOOST_NOEXCEPT
    { return this->before_begin(); }
 
    //! <b>Effects</b>: Returns an iterator to the last element contained in the list.
@@ -647,7 +1155,7 @@ class slist_impl
    {
       //This function shall not be used if cache_last is not true
       BOOST_INTRUSIVE_INVARIANT_ASSERT(cache_last);
-      return const_iterator (this->get_last_node(), this->priv_value_traits_ptr());
+      return const_iterator (detail::uncast(this->get_last_node()), this->priv_value_traits_ptr());
    }
 
    //! <b>Effects</b>: Returns a const_iterator to the last element contained in the list.
@@ -657,8 +1165,8 @@ class slist_impl
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Note</b>: This function is present only if cached_last<> option is true.
-   inline const_iterator clast() const BOOST_NOEXCEPT
-   { return const_iterator(this->get_last_node(), this->priv_value_traits_ptr()); }
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator clast() const BOOST_NOEXCEPT
+   {  return this->last();  }
 
    //! <b>Precondition</b>: end_iterator must be a valid end iterator
    //!   of slist.
@@ -669,7 +1177,7 @@ class slist_impl
    //!
    //! <b>Complexity</b>: Constant.
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static slist_impl &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static slist_impl &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return slist_impl::priv_container_from_end_iterator(end_iterator);   }
 
    //! <b>Precondition</b>: end_iterator must be a valid end const_iterator
@@ -681,7 +1189,7 @@ class slist_impl
    //!
    //! <b>Complexity</b>: Constant.
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const slist_impl &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const slist_impl &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return slist_impl::priv_container_from_end_iterator(end_iterator);   }
 
    //! <b>Effects</b>: Returns the number of the elements contained in the list.
@@ -692,13 +1200,11 @@ class slist_impl
    //!   if constant_time_size is false. Constant time otherwise.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   inline size_type size() const BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(constant_time_size)
-         return this->priv_size_traits().get_size();
-      else
-         return node_algorithms::count(this->get_root_node()) - 1;
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   size_type size() const BOOST_NOEXCEPT;
+   #else
+   using base_t::size;
+   #endif
 
    //! <b>Effects</b>: Returns true if the list contains no elements.
    //!
@@ -707,10 +1213,13 @@ class slist_impl
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   inline bool empty() const BOOST_NOEXCEPT
-   {  return node_algorithms::is_empty(this->get_root_node()); }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   bool empty() const BOOST_NOEXCEPT;
+   #else
+   using base_t::empty;
+   #endif
 
-   //! <b>Effects</b>: Swaps the elements of x and *this.
+   //! <b>Effects</b>: Swaps the elements and the value traits of x and *this.
    //!
    //! <b>Throws</b>: Nothing.
    //!
@@ -718,14 +1227,11 @@ class slist_impl
    //!  Constant-time if linear<> and/or cache_last<> options are used.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   void swap(slist_impl& other)
+   //!   If value traits are stateful, iterators are invalidated.
+   void swap(slist_impl& other) BOOST_NOEXCEPT
    {
-      BOOST_IF_CONSTEXPR(cache_last){
-         priv_swap_cache_last(this, &other);
-      }
-      else{
-         this->priv_swap_lists(this->get_root_node(), other.get_root_node(), detail::bool_<linear>());
-      }
+      node_ops::swap(this->get_root_node(), this->priv_last_ptr(), other.get_root_node(), other.priv_last_ptr());
+      ::boost::adl_move_swap(this->priv_value_traits(), other.priv_value_traits());
       this->priv_size_traits().swap(other.priv_size_traits());
    }
 
@@ -738,8 +1244,11 @@ class slist_impl
    //! <b>Complexity</b>: Linear to the number of elements plus the number shifts.
    //!
    //! <b>Note</b>: Iterators Does not affect the validity of iterators and references.
-   void shift_backwards(size_type n = 1) BOOST_NOEXCEPT
-   {  this->priv_shift_backwards(n, detail::bool_<linear>());  }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void shift_backwards(size_type n = 1) BOOST_NOEXCEPT;
+   #else
+   using base_t::shift_backwards;
+   #endif
 
    //! <b>Effects</b>: Moves forward all the elements, so that the second
    //!   element becomes the first, the third becomes the second...
@@ -750,8 +1259,11 @@ class slist_impl
    //! <b>Complexity</b>: Linear to the number of elements plus the number shifts.
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   void shift_forward(size_type n = 1) BOOST_NOEXCEPT
-   {  this->priv_shift_forward(n, detail::bool_<linear>()); }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void shift_forward(size_type n = 1) BOOST_NOEXCEPT;
+   #else
+   using base_t::shift_forward;
+   #endif
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
    //!   Cloner should yield to nodes equivalent to the original nodes.
@@ -759,7 +1271,7 @@ class slist_impl
    //! <b>Effects</b>: Erases all the elements from *this
    //!   calling Disposer::operator()(pointer), clones all the
    //!   elements from src calling Cloner::operator()(const_reference )
-   //!   and inserts them on *this.
+   //!   and inserts them on *this. If &src == this, there are no effects.
    //!
    //!   If cloner throws, all cloned elements are unlinked and disposed
    //!   calling Disposer::operator()(pointer).
@@ -770,6 +1282,8 @@ class slist_impl
    template <class Cloner, class Disposer>
    void clone_from(const slist_impl &src, Cloner cloner, Disposer disposer)
    {
+      if(BOOST_UNLIKELY(&src == this))
+         return;
       this->clear_and_dispose(disposer);
       detail::exception_disposer<slist_impl, Disposer>
          rollback(*this, disposer);
@@ -787,7 +1301,7 @@ class slist_impl
    //! <b>Effects</b>: Erases all the elements from *this
    //!   calling Disposer::operator()(pointer), clones all the
    //!   elements from src calling Cloner::operator()(reference)
-   //!   and inserts them on *this.
+   //!   and inserts them on *this. If &src == this, there are no effects.
    //!
    //!   If cloner throws, all cloned elements are unlinked and disposed
    //!   calling Disposer::operator()(pointer).
@@ -798,10 +1312,12 @@ class slist_impl
    template <class Cloner, class Disposer>
    void clone_from(BOOST_RV_REF(slist_impl) src, Cloner cloner, Disposer disposer)
    {
+      if(BOOST_UNLIKELY(&src == this))
+         return;
       this->clear_and_dispose(disposer);
       detail::exception_disposer<slist_impl, Disposer>
          rollback(*this, disposer);
-      iterator prev(this->cbefore_begin());
+      iterator prev(this->before_begin());
       iterator b(src.begin()), e(src.end());
       for(; b != e; ++b){
          prev = this->insert_after(prev, *cloner(*b));
@@ -883,7 +1399,7 @@ class slist_impl
    //!  Constant-time if cache_last<> is true and p == end().
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
-   iterator insert(const_iterator p, reference value) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator insert(const_iterator p, reference value) BOOST_NOEXCEPT
    {  return this->insert_after(this->previous(p), value);  }
 
    //! <b>Requires</b>: Dereferencing iterator must yield
@@ -901,7 +1417,7 @@ class slist_impl
    //!
    //! <b>Note</b>: Does not affect the validity of iterators and references.
    template<class Iterator>
-   void insert(const_iterator p, Iterator b, Iterator e) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE void insert(const_iterator p, Iterator b, Iterator e) BOOST_NOEXCEPT
    {  return this->insert_after(this->previous(p), b, e);  }
 
    //! <b>Effects</b>: Erases the element after the element pointed by prev of
@@ -917,7 +1433,13 @@ class slist_impl
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the
    //!   erased element.
    iterator erase_after(const_iterator prev) BOOST_NOEXCEPT
-   {  return this->erase_after_and_dispose(prev, detail::null_disposer());  }
+   {
+      const_iterator it(prev);
+      ++it;
+      ++it;
+      node_ops::erase_after(prev.pointed_node(), this->priv_last_ptr(), this->priv_size_traits());
+      return it.unconst();
+   }
 
    //! <b>Effects</b>: Erases the range (before_f, l) from
    //!   the list. No destructors are called.
@@ -934,20 +1456,8 @@ class slist_impl
    //!   erased element.
    iterator erase_after(const_iterator before_f, const_iterator l) BOOST_NOEXCEPT
    {
-      BOOST_IF_CONSTEXPR(safemode_or_autounlink || constant_time_size){
-         return this->erase_after_and_dispose(before_f, l, detail::null_disposer());
-      }
-      else{
-         const node_ptr bfp = before_f.pointed_node();
-         const node_ptr lp = l.pointed_node();
-         BOOST_IF_CONSTEXPR(cache_last){
-            if(lp == this->get_end_node()){
-               this->set_last_node(bfp);
-            }
-         }
-         node_algorithms::unlink_after(bfp, lp);
-         return l.unconst();
-      }
+      node_ops::erase_after(before_f.pointed_node(), l.pointed_node(), this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits());
+      return l.unconst();
    }
 
    //! <b>Effects</b>: Erases the range (before_f, l) from
@@ -966,25 +1476,8 @@ class slist_impl
    //!   erased element.
    iterator erase_after(const_iterator before_f, const_iterator l, size_type n) BOOST_NOEXCEPT
    {
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_algorithms::distance((++const_iterator(before_f)).pointed_node(), l.pointed_node()) == n);
-      (void)n;
-      BOOST_IF_CONSTEXPR(safemode_or_autounlink){
-         return this->erase_after(before_f, l);
-      }
-      else{
-         const node_ptr bfp = before_f.pointed_node();
-         const node_ptr lp = l.pointed_node();
-         BOOST_IF_CONSTEXPR(cache_last){
-            if((lp == this->get_end_node())){
-               this->set_last_node(bfp);
-            }
-         }
-         node_algorithms::unlink_after(bfp, lp);
-         BOOST_IF_CONSTEXPR(constant_time_size){
-            this->priv_size_traits().decrease(n);
-         }
-         return l.unconst();
-      }
+      node_ops::erase_after(before_f.pointed_node(), l.pointed_node(), n, this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits());
+      return l.unconst();
    }
 
    //! <b>Effects</b>: Erases the element pointed by i of the list.
@@ -999,7 +1492,7 @@ class slist_impl
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the
    //!   erased element.
-   iterator erase(const_iterator i) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase(const_iterator i) BOOST_NOEXCEPT
    {  return this->erase_after(this->previous(i));  }
 
    //! <b>Requires</b>: f and l must be valid iterator to elements in *this.
@@ -1016,7 +1509,7 @@ class slist_impl
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the
    //!   erased elements.
-   iterator erase(const_iterator f, const_iterator l) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase(const_iterator f, const_iterator l) BOOST_NOEXCEPT
    {  return this->erase_after(this->previous(f), l);  }
 
    //! <b>Effects</b>: Erases the range [f, l) from
@@ -1033,7 +1526,7 @@ class slist_impl
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the
    //!   erased element.
-   iterator erase(const_iterator f, const_iterator l, size_type n) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase(const_iterator f, const_iterator l, size_type n) BOOST_NOEXCEPT
    {  return this->erase_after(this->previous(f), l, n);  }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
@@ -1115,7 +1608,7 @@ class slist_impl
       return l.unconst();
    }
 
-   static iterator s_erase_after(const_iterator prev) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static iterator s_erase_after(const_iterator prev) BOOST_NOEXCEPT
    {  return s_erase_after_and_dispose(prev, detail::null_disposer());  }
 
    /// @endcond
@@ -1172,12 +1665,12 @@ class slist_impl
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the
    //!   erased element.
    template<class Disposer>
-   iterator erase_and_dispose(const_iterator i, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase_and_dispose(const_iterator i, Disposer disposer) BOOST_NOEXCEPT
    {  return this->erase_after_and_dispose(this->previous(i), disposer);  }
 
    #if !defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
    template<class Disposer>
-   iterator erase_and_dispose(iterator i, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase_and_dispose(iterator i, Disposer disposer) BOOST_NOEXCEPT
    {  return this->erase_and_dispose(const_iterator(i), disposer);   }
    #endif
 
@@ -1199,7 +1692,7 @@ class slist_impl
    //! <b>Note</b>: Invalidates the iterators (but not the references) to the
    //!   erased elements.
    template<class Disposer>
-   iterator erase_and_dispose(const_iterator f, const_iterator l, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase_and_dispose(const_iterator f, const_iterator l, Disposer disposer) BOOST_NOEXCEPT
    {  return this->erase_after_and_dispose(this->previous(f), l, disposer);  }
 
    //! <b>Requires</b>: Dereferencing iterator must yield
@@ -1244,11 +1737,11 @@ class slist_impl
    void dispose_and_assign(Disposer disposer, Iterator b, Iterator e)
    {
       this->clear_and_dispose(disposer);
-      this->insert_after(this->cbefore_begin(), b, e, disposer);
+      this->insert_after(this->cbefore_begin(), b, e);
    }
 
    //! <b>Requires</b>: prev must point to an element contained by this list or
-   //!   to the before_begin() element
+   //!   to the before_begin() element. &x != this.
    //!
    //! <b>Effects</b>: Transfers all the elements of list x to this list, after the
    //! the element pointed by prev. No destructors or copy constructors are called.
@@ -1278,19 +1771,11 @@ class slist_impl
          if(l) *l = this->previous(this->cend());
       }
       else{
-         const_iterator last_x(x.previous(x.end()));  //constant time if cache_last is active
-         node_ptr prev_n(prev.pointed_node());
-         node_ptr last_x_n(last_x.pointed_node());
-         BOOST_IF_CONSTEXPR(cache_last){
-            x.set_last_node(x.get_root_node());
-            if(node_traits::get_next(prev_n) == this->get_end_node()){
-               this->set_last_node(last_x_n);
-            }
-         }
-         node_algorithms::transfer_after( prev_n, x.before_begin().pointed_node(), last_x_n);
-         this->priv_size_traits().increase(x.priv_size_traits().get_size());
-         x.priv_size_traits().set_size(size_type(0));
-         if(l) *l = last_x;
+         BOOST_INTRUSIVE_INVARIANT_ASSERT(&x != this);
+         node_ptr const last_x_n = node_ops::splice_after_all
+            ( prev.pointed_node(), this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits()
+            , x.get_root_node(), x.priv_last_ptr(), x.priv_size_traits());
+         if(l) *l = const_iterator(last_x_n, this->priv_value_traits_ptr());
       }
    }
 
@@ -1328,13 +1813,11 @@ class slist_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of this
    //!   list. Iterators of this list and all the references are not invalidated.
-   void splice_after(const_iterator prev_pos, slist_impl &x, const_iterator before_f, const_iterator before_l) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE void splice_after(const_iterator prev_pos, slist_impl &x, const_iterator before_f, const_iterator before_l) BOOST_NOEXCEPT
    {
-      BOOST_IF_CONSTEXPR(constant_time_size)
-         this->splice_after(prev_pos, x, before_f, before_l, node_algorithms::distance(before_f.pointed_node(), before_l.pointed_node()));
-      else
-         this->priv_splice_after
-            (prev_pos.pointed_node(), x, before_f.pointed_node(), before_l.pointed_node());
+      node_ops::splice_after
+         ( prev_pos.pointed_node(), this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits(), before_f.pointed_node(), before_l.pointed_node()
+         , x.get_root_node(), x.priv_last_ptr(), x.priv_size_traits());
    }
 
    //! <b>Requires</b>: prev_pos must be a dereferenceable iterator in *this or be
@@ -1351,19 +1834,14 @@ class slist_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of this
    //!   list. Iterators of this list and all the references are not invalidated.
-   void splice_after(const_iterator prev_pos, slist_impl &x, const_iterator before_f, const_iterator before_l, size_type n) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE void splice_after(const_iterator prev_pos, slist_impl &x, const_iterator before_f, const_iterator before_l, size_type n) BOOST_NOEXCEPT
    {
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_algorithms::distance(before_f.pointed_node(), before_l.pointed_node()) == n);
-      (void)n;
-      this->priv_splice_after
-         (prev_pos.pointed_node(), x, before_f.pointed_node(), before_l.pointed_node());
-      BOOST_IF_CONSTEXPR(constant_time_size){
-         this->priv_size_traits().increase(n);
-         x.priv_size_traits().decrease(n);
-      }
+      node_ops::splice_after
+         ( prev_pos.pointed_node(), this->get_root_node(), this->priv_last_ptr(), this->priv_size_traits(), before_f.pointed_node(), before_l.pointed_node(), n
+         , x.get_root_node(), x.priv_last_ptr(), x.priv_size_traits());
    }
 
-   //! <b>Requires</b>: it is an iterator to an element in *this.
+   //! <b>Requires</b>: it is an iterator to an element in *this. &x != this.
    //!
    //! <b>Effects</b>: Transfers all the elements of list x to this list, before the
    //! the element pointed by it. No destructors or copy constructors are called.
@@ -1384,7 +1862,7 @@ class slist_impl
    //!   assigned to the last spliced element or prev if x is empty.
    //!   This iterator can be used as new "prev" iterator for a new splice_after call.
    //!   that will splice new values after the previously spliced values.
-   void splice(const_iterator it, slist_impl &x, const_iterator *l = 0) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE void splice(const_iterator it, slist_impl &x, const_iterator *l = 0) BOOST_NOEXCEPT
    {  this->splice_after(this->previous(it), x, l);   }
 
    //! <b>Requires</b>: it p must be a valid iterator of *this.
@@ -1401,7 +1879,7 @@ class slist_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of this
    //! list. Iterators of this list and all the references are not invalidated.
-   void splice(const_iterator pos, slist_impl &x, const_iterator elem) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE void splice(const_iterator pos, slist_impl &x, const_iterator elem) BOOST_NOEXCEPT
    {  return this->splice_after(this->previous(pos), x, x.previous(elem));  }
 
    //! <b>Requires</b>: pos must be a dereferenceable iterator in *this
@@ -1421,7 +1899,7 @@ class slist_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of this
    //!   list. Iterators of this list and all the references are not invalidated.
-   void splice(const_iterator pos, slist_impl &x, const_iterator f, const_iterator l) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE void splice(const_iterator pos, slist_impl &x, const_iterator f, const_iterator l) BOOST_NOEXCEPT
    {  return this->splice_after(this->previous(pos), x, x.previous(f), x.previous(l));  }
 
    //! <b>Requires</b>: pos must be a dereferenceable iterator in *this
@@ -1440,7 +1918,7 @@ class slist_impl
    //!
    //! <b>Note</b>: Iterators of values obtained from list x now point to elements of this
    //!   list. Iterators of this list and all the references are not invalidated.
-   void splice(const_iterator pos, slist_impl &x, const_iterator f, const_iterator l, size_type n) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE void splice(const_iterator pos, slist_impl &x, const_iterator f, const_iterator l, size_type n) BOOST_NOEXCEPT
    {  return this->splice_after(this->previous(pos), x, x.previous(f), x.previous(l), n);  }
 
    //! <b>Effects</b>: This function sorts the list *this according to operator<.
@@ -1457,49 +1935,20 @@ class slist_impl
    template<class Predicate>
    void sort(Predicate p)
    {
-      if (node_traits::get_next(node_traits::get_next(this->get_root_node()))
-         != this->get_root_node()) {
-
-         slist_impl carry(this->priv_value_traits());
-         detail::array_initializer<slist_impl, 64> counter(this->priv_value_traits());
-         int fill = 0;
-         const_iterator last_inserted;
-         while(!this->empty()){
-            last_inserted = this->cbegin();
-            carry.splice_after(carry.cbefore_begin(), *this, this->cbefore_begin());
-            int i = 0;
-            while(i < fill && !counter[i].empty()) {
-               carry.swap(counter[i]);
-               carry.merge(counter[i++], p, &last_inserted);
-            }
-            BOOST_INTRUSIVE_INVARIANT_ASSERT(counter[i].empty());
-            const_iterator last_element(carry.previous(last_inserted, carry.end()));
-
-            BOOST_IF_CONSTEXPR(constant_time_size){
-               counter[i].splice_after( counter[i].cbefore_begin(), carry
-                                    , carry.cbefore_begin(), last_element
-                                    , carry.size());
-            }
-            else{
-               counter[i].splice_after( counter[i].cbefore_begin(), carry
-                                    , carry.cbefore_begin(), last_element);
-            }
-            if(i == fill)
-               ++fill;
+      detail::key_nodeptr_comp<Predicate, value_traits> comp(p, &this->priv_value_traits());
+      BOOST_IF_CONSTEXPR(cache_last){
+         BOOST_INTRUSIVE_TRY{
+            this->set_last_node(node_algorithms::sort(this->get_root_node(), comp));
          }
-
-         for (int i = 1; i < fill; ++i)
-            counter[i].merge(counter[i-1], p, &last_inserted);
-         --fill;
-         const_iterator last_element(counter[fill].previous(last_inserted, counter[fill].end()));
-         BOOST_IF_CONSTEXPR(constant_time_size){
-            this->splice_after( cbefore_begin(), counter[fill], counter[fill].cbefore_begin()
-                              , last_element, counter[fill].size());
+         BOOST_INTRUSIVE_CATCH(...){
+            //Nodes remain linked in unspecified order, so recalculate the new last node
+            node_ops::update_last_node(this->get_root_node(), this->priv_last_ptr());
+            BOOST_INTRUSIVE_RETHROW;
          }
-         else{
-            this->splice_after( cbefore_begin(), counter[fill], counter[fill].cbefore_begin()
-                              , last_element);
-         }
+         BOOST_INTRUSIVE_CATCH_END
+      }
+      else{
+         node_algorithms::sort(this->get_root_node(), comp);
       }
    }
 
@@ -1519,15 +1968,15 @@ class slist_impl
    //!   size() + x.size() - 1 comparisons.
    //!
    //! <b>Note</b>: Iterators and references are not invalidated.
-   void sort()
+   BOOST_INTRUSIVE_FORCEINLINE void sort()
    { this->sort(value_less<value_type>()); }
 
    //! <b>Requires</b>: p must be a comparison function that induces a strict weak
    //!   ordering and both *this and x must be sorted according to that ordering
-   //!   The lists x and *this must be distinct.
    //!
-   //! <b>Effects</b>: This function removes all of x's elements and inserts them
-   //!   in order into *this. The merge is stable; that is, if an element from *this is
+   //! <b>Effects</b>: If &x == this, there are no effects. Otherwise, this function
+   //!   removes all of x's elements and inserts them in order into *this.
+   //!   The merge is stable; that is, if an element from *this is
    //!   equivalent to one from x, then the element from *this will precede the one from x.
    //!
    //! <b>Returns</b>: Nothing.
@@ -1540,35 +1989,44 @@ class slist_impl
    //! <b>Note</b>: Iterators and references are not invalidated.
    //!
    //! <b>Additional note</b>: If optional "l" argument is passed, it is assigned
-   //! to an iterator to the last transferred value or end() is x is empty.
+   //! to an iterator to the last transferred value or end() is x is empty or &x == this.
    template<class Predicate>
    void merge(slist_impl& x, Predicate p, const_iterator *l = 0)
    {
-      const_iterator e(this->cend()), ex(x.cend()), bb(this->cbefore_begin()),
-                     bb_next;
-      if(l) *l = e.unconst();
-      while(!x.empty()){
-         const_iterator ibx_next(x.cbefore_begin()), ibx(ibx_next++);
-         while (++(bb_next = bb) != e && !p(*ibx_next, *bb_next)){
-            bb = bb_next;
+      if(BOOST_UNLIKELY(&x == this)){
+         if(l) *l = this->cend();
+         return;
+      }
+      detail::key_nodeptr_comp<Predicate, value_traits> comp(p, &this->priv_value_traits());
+      node_ptr last_x = node_ptr();
+      BOOST_INTRUSIVE_TRY{
+         //With a cached last node, merge does not need to traverse the lists to find it
+         last_x = node_algorithms::merge
+            ( this->get_root_node(), x.get_root_node(), comp
+            , cache_last ? this->get_last_node() : node_ptr()
+            , cache_last ? x.get_last_node() : node_ptr());
+      }
+      BOOST_INTRUSIVE_CATCH(...){
+         //All nodes of x have been moved to *this even if the predicate throws
+         node_ops::transfer_all(this->priv_size_traits(), x.get_root_node(), x.priv_last_ptr(), x.priv_size_traits());
+         BOOST_IF_CONSTEXPR(cache_last){
+            node_ops::update_last_node(this->get_root_node(), this->priv_last_ptr());
          }
-         if(bb_next == e){
-            //Now transfer the rest to the end of the container
-            this->splice_after(bb, x, l);
-            break;
-         }
-         else{
-            size_type n(0);
-            do{
-               ibx = ibx_next; ++n;
-            } while(++(ibx_next = ibx) != ex && p(*ibx_next, *bb_next));
-            this->splice_after(bb, x, x.before_begin(), ibx, n);
-            if(l) *l = ibx;
+         if(l) *l = this->cend().unconst();
+         BOOST_INTRUSIVE_RETHROW;
+      }
+      BOOST_INTRUSIVE_CATCH_END
+      node_ops::transfer_all(this->priv_size_traits(), x.get_root_node(), x.priv_last_ptr(), x.priv_size_traits());
+      BOOST_IF_CONSTEXPR(cache_last){
+         if(last_x != node_ptr() && node_traits::get_next(last_x) == this->get_end_node()){
+            this->set_last_node(last_x);
          }
       }
+      if(l) *l = last_x != node_ptr() ? const_iterator(last_x, this->priv_value_traits_ptr()) : this->cend();
    }
 
-   //! <b>Effects</b>: This function removes all of x's elements and inserts them
+   //! <b>Effects</b>: If &x == this, there are no effects. Otherwise, this function
+   //!   removes all of x's elements and inserts them
    //!   in order into *this according to operator<. The merge is stable;
    //!   that is, if an element from *this is equivalent to one from x, then the element
    //!   from *this will precede the one from x.
@@ -1579,7 +2037,7 @@ class slist_impl
    //!   size() + x.size() - 1 comparisons.
    //!
    //! <b>Note</b>: Iterators and references are not invalidated
-   void merge(slist_impl& x)
+   BOOST_INTRUSIVE_FORCEINLINE void merge(slist_impl& x)
    {  this->merge(x, value_less<value_type>());  }
 
    //! <b>Effects</b>: Reverses the order of elements in the list.
@@ -1589,14 +2047,11 @@ class slist_impl
    //! <b>Complexity</b>: This function is linear to the contained elements.
    //!
    //! <b>Note</b>: Iterators and references are not invalidated
-   void reverse() BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(cache_last)
-      if(!this->empty()){
-         this->set_last_node(node_traits::get_next(this->get_root_node()));
-      }
-      this->priv_reverse(detail::bool_<linear>());
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void reverse() BOOST_NOEXCEPT;
+   #else
+   using base_t::reverse;
+   #endif
 
    //! <b>Effects</b>: Removes all the elements that compare equal to value.
    //!   No destructors are called.
@@ -1608,7 +2063,7 @@ class slist_impl
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid. This function is
    //!   linear time: it performs exactly size() comparisons for equality.
-   size_type remove(const_reference value) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE size_type remove(const_reference value)
    {  return this->remove_if(detail::equal_to_value<const_reference>(value));  }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
@@ -1623,7 +2078,7 @@ class slist_impl
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
    template<class Disposer>
-   size_type remove_and_dispose(const_reference value, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE size_type remove_and_dispose(const_reference value, Disposer disposer)
    {  return this->remove_and_dispose_if(detail::equal_to_value<const_reference>(value), disposer);  }
 
    //! <b>Effects</b>: Removes all the elements for which a specified
@@ -1647,9 +2102,7 @@ class slist_impl
          this->set_last_node(info.new_last_node);
       }
       //...so erase can be safely called
-      this->erase_after( const_iterator(bbeg, this->priv_value_traits_ptr())
-                       , const_iterator(info.beg_2st_partition, this->priv_value_traits_ptr())
-                       , info.num_1st_partition);
+      node_ops::erase_after(bbeg, info.beg_2st_partition, info.num_1st_partition, bbeg, this->priv_last_ptr(), this->priv_size_traits());
       return info.num_1st_partition;
    }
 
@@ -1694,7 +2147,7 @@ class slist_impl
    //!
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
-   size_type unique()
+   BOOST_INTRUSIVE_FORCEINLINE size_type unique()
    {  return this->unique_and_dispose(value_equal<value_type>(), detail::null_disposer());  }
 
    //! <b>Effects</b>: Removes adjacent duplicate elements or adjacent
@@ -1710,7 +2163,7 @@ class slist_impl
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
    template<class BinaryPredicate>
-   size_type unique(BinaryPredicate pred)
+   BOOST_INTRUSIVE_FORCEINLINE size_type unique(BinaryPredicate pred)
    {  return this->unique_and_dispose(pred, detail::null_disposer());  }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
@@ -1728,7 +2181,7 @@ class slist_impl
    //! <b>Note</b>: The relative order of elements that are not removed is unchanged,
    //!   and iterators to elements that are not removed remain valid.
    template<class Disposer>
-   size_type unique_and_dispose(Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE size_type unique_and_dispose(Disposer disposer)
    {  return this->unique_and_dispose(value_equal<value_type>(), disposer);  }
 
    //! <b>Requires</b>: Disposer::operator()(pointer) shouldn't throw.
@@ -1844,7 +2297,7 @@ class slist_impl
    //!
    //! <b>Complexity</b>: Linear to the number of elements before i.
    //!   Constant if cache_last<> is true and i == end().
-   iterator previous(iterator i) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator previous(iterator i) BOOST_NOEXCEPT
    {  return this->previous(this->cbefore_begin(), i); }
 
    //! <b>Returns</b>: The const_iterator to the element before i in the list.
@@ -1855,7 +2308,7 @@ class slist_impl
    //!
    //! <b>Complexity</b>: Linear to the number of elements before i.
    //!   Constant if cache_last<> is true and i == end().
-   const_iterator previous(const_iterator i) const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator previous(const_iterator i) const BOOST_NOEXCEPT
    {  return this->previous(this->cbefore_begin(), i); }
 
    //! <b>Returns</b>: The iterator to the element before i in the list,
@@ -1867,7 +2320,7 @@ class slist_impl
    //!
    //! <b>Complexity</b>: Linear to the number of elements before i.
    //!   Constant if cache_last<> is true and i == end().
-   iterator previous(const_iterator prev_from, iterator i) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator previous(const_iterator prev_from, iterator i) BOOST_NOEXCEPT
    {  return this->previous(prev_from, const_iterator(i)).unconst(); }
 
    //! <b>Returns</b>: The const_iterator to the element before i in the list,
@@ -1907,13 +2360,8 @@ class slist_impl
    //!   point to elements of this list. Iterators of this list and all the references are not invalidated.
    //!
    //! <b>Warning</b>: Experimental function, don't use it!
-   void incorporate_after(const_iterator prev_pos, node_ptr f, node_ptr before_l) BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(constant_time_size)
-         this->incorporate_after(prev_pos, f, before_l, node_algorithms::distance(f.pointed_node(), before_l.pointed_node())+1);
-      else
-         this->priv_incorporate_after(prev_pos.pointed_node(), f, before_l);
-   }
+   BOOST_INTRUSIVE_FORCEINLINE void incorporate_after(const_iterator prev_pos, node_ptr f, node_ptr before_l) BOOST_NOEXCEPT
+   {  node_ops::incorporate_after(prev_pos.pointed_node(), f, before_l, this->priv_last_ptr(), this->priv_size_traits());  }
 
    //! <b>Requires</b>: prev_pos must be a dereferenceable iterator in *this or be
    //!   before_begin(), and f and before_l belong to another slist.
@@ -1931,21 +2379,8 @@ class slist_impl
    //!   point to elements of this list. Iterators of this list and all the references are not invalidated.
    //!
    //! <b>Warning</b>: Experimental function, don't use it!
-   void incorporate_after(const_iterator prev_pos, node_ptr f, node_ptr before_l, size_type n) BOOST_NOEXCEPT
-   {
-      if(n){
-         BOOST_INTRUSIVE_INVARIANT_ASSERT(n > 0);
-         BOOST_INTRUSIVE_INVARIANT_ASSERT
-            (size_type(boost::intrusive::iterator_distance
-               ( iterator(f, this->priv_value_traits_ptr())
-               , iterator(before_l, this->priv_value_traits_ptr())))
-            +1 == n);
-         this->priv_incorporate_after(prev_pos.pointed_node(), f, before_l);
-         BOOST_IF_CONSTEXPR(constant_time_size){
-            this->priv_size_traits().increase(n);
-         }
-      }
-   }
+   BOOST_INTRUSIVE_FORCEINLINE void incorporate_after(const_iterator prev_pos, node_ptr f, node_ptr before_l, size_type n) BOOST_NOEXCEPT
+   {  node_ops::incorporate_after(prev_pos.pointed_node(), f, before_l, n, this->priv_last_ptr(), this->priv_size_traits());  }
 
    ///@endcond
 
@@ -1955,39 +2390,11 @@ class slist_impl
    //!
    //! <b>Note</b>: The method has no effect when asserts are turned off (e.g., with NDEBUG).
    //!   Experimental function, interface might change in future versions.
-   void check() const
-   {
-      const_node_ptr header_ptr = get_root_node();
-      // header's next is never null
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(node_traits::get_next(header_ptr));
-      if (node_traits::get_next(header_ptr) == header_ptr)
-      {
-         BOOST_INTRUSIVE_INVARIANT_ASSERT(!constant_time_size || this->priv_size_traits().get_size() == 0);
-         return;
-      }
-      size_t node_count = 0; (void)node_count;
-      const_node_ptr p = header_ptr;
-      while (true)
-      {
-         const_node_ptr next_p = node_traits::get_next(p);
-         BOOST_IF_CONSTEXPR(!linear)
-         {
-            BOOST_INTRUSIVE_INVARIANT_ASSERT(next_p);
-         }
-         else
-         {
-            BOOST_INTRUSIVE_INVARIANT_ASSERT(next_p != header_ptr);
-         }
-         if ((!linear && next_p == header_ptr) || (linear && !next_p))
-         {
-            BOOST_INTRUSIVE_INVARIANT_ASSERT(!cache_last || get_last_node() == p);
-            break;
-         }
-         p = next_p;
-         ++node_count;
-      }
-      BOOST_INTRUSIVE_INVARIANT_ASSERT(!constant_time_size || this->priv_size_traits().get_size() == node_count);
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void check() const;
+   #else
+   using base_t::check;
+   #endif
 
 
    friend bool operator==(const slist_impl &x, const slist_impl &y)
@@ -1999,152 +2406,25 @@ class slist_impl
       return ::boost::intrusive::algo_equal(x.cbegin(), x.cend(), y.cbegin(), y.cend());
    }
 
-   friend bool operator!=(const slist_impl &x, const slist_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator!=(const slist_impl &x, const slist_impl &y)
    {  return !(x == y); }
 
-   friend bool operator<(const slist_impl &x, const slist_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator<(const slist_impl &x, const slist_impl &y)
    {  return ::boost::intrusive::algo_lexicographical_compare(x.begin(), x.end(), y.begin(), y.end());  }
 
-   friend bool operator>(const slist_impl &x, const slist_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator>(const slist_impl &x, const slist_impl &y)
    {  return y < x;  }
 
-   friend bool operator<=(const slist_impl &x, const slist_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator<=(const slist_impl &x, const slist_impl &y)
    {  return !(y < x);  }
 
-   friend bool operator>=(const slist_impl &x, const slist_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator>=(const slist_impl &x, const slist_impl &y)
    {  return !(x < y);  }
 
-   friend void swap(slist_impl &x, slist_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(slist_impl &x, slist_impl &y) BOOST_NOEXCEPT
    {  x.swap(y);  }
 
    private:
-   void priv_splice_after(node_ptr prev_pos_n, slist_impl &x, node_ptr before_f_n, node_ptr before_l_n)
-   {
-      BOOST_IF_CONSTEXPR(cache_last)
-      if(before_f_n != before_l_n){
-         if(prev_pos_n == this->get_last_node()){
-            this->set_last_node(before_l_n);
-         }
-         if(&x != this && node_traits::get_next(before_l_n) == x.get_end_node()){
-            x.set_last_node(before_f_n);
-         }
-      }
-      node_algorithms::transfer_after(prev_pos_n, before_f_n, before_l_n);
-   }
-
-   void priv_incorporate_after(node_ptr prev_pos_n, node_ptr first_n, node_ptr before_l_n)
-   {
-      BOOST_IF_CONSTEXPR(cache_last){
-         if(prev_pos_n == this->get_last_node()){
-            this->set_last_node(before_l_n);
-         }
-      }
-      node_algorithms::incorporate_after(prev_pos_n, first_n, before_l_n);
-   }
-
-   void priv_reverse(detail::bool_<false>)
-   {  node_algorithms::reverse(this->get_root_node());   }
-
-   void priv_reverse(detail::bool_<true>)
-   {
-      node_ptr new_first = node_algorithms::reverse
-         (node_traits::get_next(this->get_root_node()));
-      node_traits::set_next(this->get_root_node(), new_first);
-   }
-
-   void priv_shift_backwards(size_type n, detail::bool_<false>)
-   {
-      node_ptr l = node_algorithms::move_forward(this->get_root_node(), (std::size_t)n);
-      (void)l;
-
-      BOOST_IF_CONSTEXPR(cache_last)
-      if(l){
-         this->set_last_node(l);
-      }
-   }
-
-   void priv_shift_backwards(size_type n, detail::bool_<true>)
-   {
-      typename node_algorithms::node_pair ret(
-         node_algorithms::move_first_n_forward
-            (node_traits::get_next(this->get_root_node()), (std::size_t)n));
-      if(ret.first){
-         node_traits::set_next(this->get_root_node(), ret.first);
-         BOOST_IF_CONSTEXPR(cache_last){
-            this->set_last_node(ret.second);
-         }
-      }
-   }
-
-   void priv_shift_forward(size_type n, detail::bool_<false>)
-   {
-      node_ptr l = node_algorithms::move_backwards(this->get_root_node(), (std::size_t)n);
-      (void)l;
-
-      BOOST_IF_CONSTEXPR(cache_last)
-      if(l){
-         this->set_last_node(l);
-      }
-   }
-
-   void priv_shift_forward(size_type n, detail::bool_<true>)
-   {
-      typename node_algorithms::node_pair ret(
-         node_algorithms::move_first_n_backwards
-         (node_traits::get_next(this->get_root_node()), (std::size_t)n));
-      if(ret.first){
-         node_traits::set_next(this->get_root_node(), ret.first);
-         BOOST_IF_CONSTEXPR(cache_last){
-            this->set_last_node(ret.second);
-         }
-      }
-   }
-
-   static void priv_swap_cache_last(slist_impl *this_impl, slist_impl *other_impl)
-   {
-      bool other_was_empty = false;
-      if(this_impl->empty()){
-         //Check if both are empty or
-         if(other_impl->empty())
-            return;
-         //If this is empty swap pointers
-         slist_impl *tmp = this_impl;
-         this_impl  = other_impl;
-         other_impl = tmp;
-         other_was_empty = true;
-      }
-      else{
-         other_was_empty = other_impl->empty();
-      }
-
-      //Precondition: this is not empty
-      node_ptr other_old_last(other_impl->get_last_node());
-      node_ptr other_bfirst(other_impl->get_root_node());
-      node_ptr this_bfirst(this_impl->get_root_node());
-      node_ptr this_old_last(this_impl->get_last_node());
-
-      //Move all nodes from this to other's beginning
-      node_algorithms::transfer_after(other_bfirst, this_bfirst, this_old_last);
-      other_impl->set_last_node(this_old_last);
-
-      if(other_was_empty){
-         this_impl->set_last_node(this_bfirst);
-      }
-      else{
-         //Move trailing nodes from other to this
-         node_algorithms::transfer_after(this_bfirst, this_old_last, other_old_last);
-         this_impl->set_last_node(other_old_last);
-      }
-   }
-
-   //circular version
-   static void priv_swap_lists(node_ptr this_node, node_ptr other_node, detail::bool_<false>)
-   {  node_algorithms::swap_nodes(this_node, other_node); }
-
-   //linear version
-   static void priv_swap_lists(node_ptr this_node, node_ptr other_node, detail::bool_<true>)
-   {  node_algorithms::swap_trailing_nodes(this_node, other_node); }
-
    BOOST_INTRUSIVE_NO_DANGLING
    static slist_impl &priv_container_from_end_iterator(const const_iterator &end_iterator)
    {
@@ -2152,15 +2432,7 @@ class slist_impl
       //singly linked lists (because "end" is represented by the null pointer)
       BOOST_INTRUSIVE_STATIC_ASSERT(!linear);
       BOOST_INTRUSIVE_STATIC_ASSERT((has_container_from_iterator));
-      node_ptr p = end_iterator.pointed_node();
-      header_holder_type* h = header_holder_type::get_holder(p);
-      header_holder_plus_last_t* hpl = detail::parent_from_member< header_holder_plus_last_t, header_holder_type>
-                                         (h, &header_holder_plus_last_t::header_holder_);
-      root_plus_size* r = static_cast< root_plus_size* >(hpl);
-      data_t *d = detail::parent_from_member<data_t, root_plus_size>
-         ( r, &data_t::root_plus_size_);
-      slist_impl *s  = detail::parent_from_member<slist_impl, data_t>(d, &slist_impl::data_);
-      return *s;
+      return static_cast<slist_impl&>(base_t::priv_base_from_end_node(end_iterator.pointed_node()));
    }
 };
 
@@ -2233,11 +2505,11 @@ class slist
    typedef typename Base::size_type          size_type;
    typedef typename Base::node_ptr           node_ptr;
 
-   inline slist()
+   BOOST_INTRUSIVE_FORCEINLINE slist()
       :  Base()
    {}
 
-   inline explicit slist(const value_traits &v_traits)
+   BOOST_INTRUSIVE_FORCEINLINE explicit slist(const value_traits &v_traits)
       :  Base(v_traits)
    {}
 
@@ -2249,31 +2521,41 @@ class slist
    {}
 
    template<class Iterator>
-   inline slist(Iterator b, Iterator e, const value_traits &v_traits = value_traits())
+   BOOST_INTRUSIVE_FORCEINLINE slist(Iterator b, Iterator e, const value_traits &v_traits = value_traits())
       :  Base(b, e, v_traits)
    {}
 
-   inline slist(BOOST_RV_REF(slist) x)
+   BOOST_INTRUSIVE_FORCEINLINE slist(BOOST_RV_REF(slist) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline slist& operator=(BOOST_RV_REF(slist) x)
+   BOOST_INTRUSIVE_FORCEINLINE slist& operator=(BOOST_RV_REF(slist) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<slist &>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(slist &x, slist &y)
+      BOOST_NOEXCEPT
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const slist &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const slist &src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(slist) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(slist) src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static slist &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static slist &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<slist &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const slist &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const slist &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<const slist &>(Base::container_from_end_iterator(end_iterator));   }
 };
 

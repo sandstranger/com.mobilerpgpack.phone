@@ -375,6 +375,17 @@ struct stream<NextLayer, deflateSupported>::impl_type
         return true;
     }
 
+    bool
+    check_cancelled(
+        error_code& ec,
+        net::cancellation_type cancelled)
+    {
+        if(cancelled == net::cancellation_type::none)
+            return false;
+        BOOST_BEAST_ASSIGN_EC(ec, net::error::operation_aborted);
+        return check_stop_now(ec);
+    }
+
     // Change the status of the stream
     void
     change_status(status new_status)
@@ -685,8 +696,9 @@ on_response(
             return err(error::bad_sec_accept);
     }
 
-    ec = {};
-    this->on_response_pmd(res);
+    this->on_response_pmd(res, ec);
+    if(ec)
+        return;
     this->open(role_type::client);
 }
 

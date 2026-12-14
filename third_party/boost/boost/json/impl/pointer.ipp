@@ -200,15 +200,19 @@ parse_number_token(
             return {};
         }
 
-        std::size_t new_result = result * 10 + d;
-        if( new_result < result )
+        if( result > std::size_t(-1) / 10 )
         {
             BOOST_JSON_FAIL(ec, error::token_overflow);
             return {};
         }
+        result *= 10;
 
-        result = new_result;
-
+        if( result > std::size_t(-1) - d )
+        {
+            BOOST_JSON_FAIL(ec, error::token_overflow);
+            return {};
+        }
+        result += d;
     }
     return result;
 }
@@ -422,6 +426,11 @@ value::set_at_pointer(
     system::error_code& ec,
     set_pointer_options const& opts )
 {
+    // ref can refer to an element of this document, which the walk below
+    // can replace or relocate while it creates missing elements, so the new
+    // value is created before the document is modified
+    value new_value = ref.make_value( storage() );
+
     value* result = detail::walk_pointer(
         *this,
         sv,
@@ -450,6 +459,14 @@ value::set_at_pointer(
                 std::size_t const n = index - arr.size();
                 if( n >= opts.max_created_elements )
                     return nullptr;
+
+                // the resulting size, index + 1, would either exceed the
+                // array's size limit or wrap to 0 when index == size_t(-1)
+                if( index >= array::max_size() )
+                {
+                    BOOST_JSON_FAIL( ec, error::array_too_large );
+                    return nullptr;
+                }
 
                 arr.resize( arr.size() + n + 1 );
             }
@@ -483,7 +500,7 @@ value::set_at_pointer(
         });
 
     if( result )
-        *result = ref.make_value( storage() );
+        *result = std::move(new_value);
     return result;
 }
 

@@ -313,7 +313,7 @@ BOOST_INTRUSIVE_OPTION_TYPE(growth_factor, GrowthFactor, GrowthFactor, growth_fa
 //!This option specifies the unsigned integer type that a user wants the container
 //!to use to hold size-related information inside a container (e.g. current size, current capacity).
 //!
-//!\tparam StoredSizeType An unsigned integer type. It shall be smaller than than the size
+//!\tparam StoredSizeType An unsigned integer type. It shall be smaller than the size
 //! of the size_type deduced from `allocator_traits<A>::size_type` or the same type.
 //!
 //!If the maximum capacity() to be used is limited, a user can try to use 8-bit, 16-bit 
@@ -333,6 +333,9 @@ BOOST_INTRUSIVE_OPTION_TYPE(growth_factor, GrowthFactor, GrowthFactor, growth_fa
 //!
 //!If a user tries to insert more elements than representable by \c stored_size, the container
 //!will throw a length_error.
+//!
+//!The internal capacity of \c static_vector and \c small_vector must be representable by
+//!\c stored_size, else compilation fails.
 //!
 //!If this option is not specified, `allocator_traits<A>::size_type` (usually std::size_t) will
 //!be used to store size-related information inside the container.
@@ -518,7 +521,8 @@ using static_vector_options_t = typename boost::container::static_vector_options
 //
 ////////////////////////////////////////////////////////////////
 
-//!These options specify the relocation strategy of devector.
+//!This option specifies the relocation strategy of devector: what an insertion does
+//!when there is no free space at the end of the buffer where the insertion takes place.
 //!
 //!Predefined relocation limits that can be passed as arguments to this option are:
 //!\c boost::container::relocate_on_66
@@ -526,6 +530,7 @@ using static_vector_options_t = typename boost::container::static_vector_options
 //!\c boost::container::relocate_on_80
 //!\c boost::container::relocate_on_85
 //!\c boost::container::relocate_on_90
+//!\c boost::container::relocate_never
 //!
 //!If this option is not specified, a default will be used by the container.
 //!
@@ -535,6 +540,9 @@ using static_vector_options_t = typename boost::container::static_vector_options
 BOOST_INTRUSIVE_OPTION_CONSTANT(relocate_on, std::size_t, Fraction, free_fraction)
 
 #if !defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
+
+//The largest std::size_t value is not a fraction: devector never relocates
+struct relocate_never : public relocate_on<std::size_t(-1)>{};
 
 struct relocate_on_66 : public relocate_on<3U>{};
 
@@ -559,7 +567,8 @@ typedef devector_opt<void, void, 0u> devector_null_opt;
 
 //!This relocation condition option specifies that the container will never relocate
 //!elements when there is no space at the side the insertion should
-//!take place
+//!take place: it always allocates a bigger buffer, even if the other end of the buffer
+//!has free space. The elements are only moved when the buffer is reallocated.
 struct relocate_never{};
 
 //!This relocation condition option specifies that the container will relocate
@@ -753,8 +762,13 @@ using segtor_options_t = typename boost::container::segtor_options<Options...>::
 //! A value zero represents the default value
 //! (typically 10 chars in 32-bit systems and 22 chars in 64-bit systems).
 //!
+//! The internal buffer holds the inline characters plus the null terminator, and it can be
+//! bigger than requested to use the padding bytes. If the \c stored_size option is also
+//! specified, the internal buffer must be representable by \c stored_size
+//! For example, \c stored_size<unsigned char> supports up to 126 inline characters.
+//!
 //!\tparam InlineChars An unsigned integer value. Values greater than 127 are not supported
-//!                    duet to the internal data structure design.
+//!                    due to the internal data structure design.
 BOOST_INTRUSIVE_OPTION_CONSTANT(inline_chars, std::size_t, InlineChars, inline_chars)
 
 //! Helper metafunction to combine options into a single type to be used
@@ -794,8 +808,10 @@ using string_options_t = typename boost::container::string_options<Options...>::
 #endif
 
 //!This option specifies the maximum size of a block in bytes: this delimites the number of contiguous elements
-//!that will be allocated by some segmented containers as min(1u, BlockBytes/sizeof(value_type))
+//!that will be allocated by some segmented containers as something similar to (BlockBytes/sizeof(value_type))
 //!A value zero represents the default value.
+//!
+//!If the resulting number of elements is very small, the implementation might use a bigger block.
 //!
 //!\tparam BlockBytes An unsigned integer value.
 BOOST_INTRUSIVE_OPTION_CONSTANT(block_bytes, std::size_t, BlockBytes, block_bytes)
@@ -810,7 +826,9 @@ BOOST_INTRUSIVE_OPTION_CONSTANT(segment_bytes, std::size_t, SegmentBytes, block_
 //!For some containers (like deque/segtor), a power of two value can improve performance.
 //!A value zero represents the default value.
 //!
-//!\tparam BlockBytes An unsigned integer value.
+//!If BlockSize is very small, the implementation might use a bigger block.
+//!
+//!\tparam BlockSize An unsigned integer value.
 BOOST_INTRUSIVE_OPTION_CONSTANT(block_size, std::size_t, BlockSize, block_size)
 
 //!An alias for `block_size`

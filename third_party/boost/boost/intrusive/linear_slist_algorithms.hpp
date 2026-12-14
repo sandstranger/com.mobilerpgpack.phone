@@ -18,6 +18,7 @@
 #include <boost/intrusive/intrusive_fwd.hpp>
 #include <boost/intrusive/detail/common_slist_algorithms.hpp>
 #include <boost/intrusive/detail/algo_type.hpp>
+#include <boost/intrusive/detail/node_chain_sort.hpp>
 #include <cstddef>
 #include <boost/intrusive/detail/twin.hpp>   //for node_pair
 
@@ -61,6 +62,10 @@ class linear_slist_algorithms
    typedef typename NodeTraits::node            node;
    typedef typename NodeTraits::node_ptr        node_ptr;
    typedef typename NodeTraits::const_node_ptr  const_node_ptr;
+   /// @cond
+   typedef typename detail::ptr_cparam<node_ptr>::type        node_ptr_cparam;
+   typedef typename detail::ptr_cparam<const_node_ptr>::type  const_node_ptr_cparam;
+   /// @endcond
    typedef NodeTraits                           node_traits;
    //A simple struct containing:
    //
@@ -151,7 +156,7 @@ class linear_slist_algorithms
    //! <b>Complexity</b>: Constant
    //!
    //! <b>Throws</b>: Nothing.
-   inline static void init_header(node_ptr this_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static void init_header(node_ptr this_node) BOOST_NOEXCEPT
    {  NodeTraits::set_next(this_node, node_ptr());  }
 
    //! <b>Requires</b>: 'p' is the first node of a list.
@@ -161,7 +166,7 @@ class linear_slist_algorithms
    //! <b>Complexity</b>: Constant time.
    //!
    //! <b>Throws</b>: Nothing.
-   inline static node_ptr end_node(const_node_ptr) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static node_ptr end_node(const_node_ptr) BOOST_NOEXCEPT
    {  return node_ptr();   }
 
    //! <b>Effects</b>: Returns true if this_node_points to an empty list.
@@ -169,7 +174,7 @@ class linear_slist_algorithms
    //! <b>Complexity</b>: Constant
    //!
    //! <b>Throws</b>: Nothing.
-   inline static bool is_empty(const_node_ptr this_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bool is_empty(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {  return !NodeTraits::get_next(this_node);  }
 
    //! <b>Effects</b>: Returns true if this_node points to a sentinel node.
@@ -177,7 +182,7 @@ class linear_slist_algorithms
    //! <b>Complexity</b>: Constant
    //!
    //! <b>Throws</b>: Nothing.
-   inline static bool is_sentinel(const_node_ptr this_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bool is_sentinel(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {  return NodeTraits::get_next(this_node) == this_node;  }
 
    //! <b>Effects</b>: Marks this node as a "sentinel" node, a special state that is different from "empty",
@@ -186,7 +191,7 @@ class linear_slist_algorithms
    //! <b>Complexity</b>: Constant
    //!
    //! <b>Throws</b>: Nothing.
-   inline static void set_sentinel(node_ptr this_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static void set_sentinel(node_ptr this_node) BOOST_NOEXCEPT
    {  NodeTraits::set_next(this_node, this_node);   }
 
    //! <b>Requires</b>: this_node and prev_init_node must be in the same linear list.
@@ -199,7 +204,7 @@ class linear_slist_algorithms
    //!
    //! <b>Throws</b>: Nothing.
    inline static node_ptr
-      get_previous_node(node_ptr prev_init_node, node_ptr this_node) BOOST_NOEXCEPT
+      get_previous_node(node_ptr prev_init_node, BOOST_INTRUSIVE_CPARAM(node_ptr) this_node) BOOST_NOEXCEPT
    {  return base_t::get_previous_node(prev_init_node, this_node);   }
 
    //! <b>Requires</b>: this_node must be in a linear list or be an empty linear list.
@@ -210,7 +215,7 @@ class linear_slist_algorithms
    //! <b>Complexity</b>: Linear
    //!
    //! <b>Throws</b>: Nothing.
-   static std::size_t count(const_node_ptr this_node) BOOST_NOEXCEPT
+   static std::size_t count(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {
       std::size_t result = 0;
       const_node_ptr p = this_node;
@@ -247,17 +252,109 @@ class linear_slist_algorithms
    //! <b>Complexity</b>: This function is linear to the contained elements.
    static node_ptr reverse(node_ptr p) BOOST_NOEXCEPT
    {
-      if(!p) return node_ptr();
+      if(BOOST_UNLIKELY(!p)) return p;
       node_ptr i = NodeTraits::get_next(p);
       node_ptr first(p);
       while(i){
          node_ptr nxti(NodeTraits::get_next(i));
-         base_t::unlink_after(p);
          NodeTraits::set_next(i, first);
          first = i;
          i = nxti;
       }
+      NodeTraits::set_next(p, node_ptr());
       return first;
+   }
+
+   //! <b>Requires</b>: p must be a node of a linear list (typically the node before the first element). "comp" must be a function
+   //!   object that induces a strict weak ordering on node_ptrs: <tt>comp(a, b)</tt> returns
+   //!   true if node a must be placed before node b.
+   //!
+   //! <b>Effects</b>: Stable sorts, according to "comp", all the nodes of the list that follow p.
+   //!   p is not compared and keeps its position.
+   //!
+   //! <b>Returns</b>: The last node of the sorted list (p if the list has no other nodes).
+   //!
+   //! <b>Complexity</b>: Approximately N log N comparisons, where N is the number of nodes.
+   //!   Uses a fixed amount of stack memory.
+   //!
+   //! <b>Throws</b>: If "comp" throws. Basic guarantee: all nodes remain in the list
+   //!   in unspecified order.
+   template<class NodePtrCompare>
+   static node_ptr sort(node_ptr p, NodePtrCompare comp)
+   {
+      const node_ptr first = NodeTraits::get_next(p);
+      //Lists with less than two nodes are already sorted
+      if(first == node_ptr())
+         return p;
+      if(NodeTraits::get_next(first) == node_ptr())
+         return first;
+      node_ptr head = node_ptr(), tail = node_ptr();
+      BOOST_INTRUSIVE_TRY{
+         detail::node_chain_sort<NodeTraits>::sort(first, node_ptr(), comp, head, tail);
+      }
+      BOOST_INTRUSIVE_CATCH(...){
+         //All nodes are in the chain [head, tail] in unspecified order
+         NodeTraits::set_next(p, head);
+         NodeTraits::set_next(tail, node_ptr());
+         BOOST_INTRUSIVE_RETHROW;
+      }
+      BOOST_INTRUSIVE_CATCH_END
+      NodeTraits::set_next(p, head);
+      NodeTraits::set_next(tail, node_ptr());
+      return tail;
+   }
+
+   //! <b>Requires</b>: p and x must be nodes of two different linear lists (typically the nodes
+   //!   before the first element). The nodes that follow p in its list and the nodes that follow x
+   //!   in its list must be sorted according to "comp", a function object that induces a strict weak
+   //!   ordering on node_ptrs: <tt>comp(a, b)</tt> returns true if node a must be placed before node b.
+   //!
+   //! <b>Effects</b>: Removes all the nodes that follow x and inserts them in order after p.
+   //!   The merge is stable: if a node of p's list is equivalent to a node of x's list,
+   //!   the node of p's list goes first.
+   //!
+   //!   "p_last" and "x_last" are optional: the last nodes of both lists, if they are known, which
+   //!   avoids traversing the lists to find them (otherwise null pointers can be passed).
+   //!
+   //! <b>Returns</b>: The last node that was transferred from x's list, or a null pointer
+   //!   if x's list had no other nodes.
+   //!
+   //! <b>Complexity</b>: Linear: it performs at most N + M - 1 comparisons, where N and M
+   //!   are the number of nodes of each list. If the last node of x's list is transferred
+   //!   after all the nodes of p's list, a traversal of the remaining nodes of x's list is needed.
+   //!
+   //! <b>Throws</b>: If "comp" throws. Basic guarantee: all the nodes of x's list
+   //!   are moved to p's list in unspecified order.
+   template<class NodePtrCompare>
+   static node_ptr merge(node_ptr p, node_ptr x, NodePtrCompare comp, node_ptr p_last = node_ptr(), node_ptr x_last = node_ptr())
+   {
+      const node_ptr first_p = NodeTraits::get_next(p);
+      const node_ptr first_x = NodeTraits::get_next(x);
+      if(first_x == node_ptr()){
+         return node_ptr();
+      }
+      typedef detail::node_chain_sort<NodeTraits> chain_sort;
+      node_ptr head = node_ptr(), tail = node_ptr(), last_x = node_ptr();
+      if(first_p == node_ptr()){
+         //p's list is empty: just take x's nodes
+         head   = first_x;
+         last_x = chain_sort::find_last(first_x, node_ptr(), x_last);
+      }
+      else{
+         BOOST_INTRUSIVE_TRY{
+            chain_sort::template merge_nodes<typename chain_sort::next_linker>
+               (first_p, first_x, p_last, x_last, node_ptr(), node_ptr(), comp, head, tail, last_x);
+         }
+         BOOST_INTRUSIVE_CATCH(...){
+            NodeTraits::set_next(p, head);
+            NodeTraits::set_next(x, node_ptr());
+            BOOST_INTRUSIVE_RETHROW;
+         }
+         BOOST_INTRUSIVE_CATCH_END
+      }
+      NodeTraits::set_next(p, head);
+      NodeTraits::set_next(x, node_ptr());
+      return last_x;
    }
 
    //! <b>Effects</b>: Moves the first n nodes starting at p to the end of the list.
@@ -400,7 +497,7 @@ class linear_slist_algorithms
    //!
    //! <b>Throws</b>: Nothing.
    template<class Disposer>
-   inline static std::size_t detach_and_dispose(node_ptr p, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static std::size_t detach_and_dispose(node_ptr p, Disposer disposer) BOOST_NOEXCEPT
    {  return base_t::unlink_after_and_dispose(p, node_ptr(), disposer);   }
 };
 

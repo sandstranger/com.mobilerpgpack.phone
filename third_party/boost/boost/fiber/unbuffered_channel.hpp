@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <boost/config.hpp>
+#include <boost/core/launder.hpp>
 
 #include <boost/fiber/channel_op_status.hpp>
 #include <boost/fiber/context.hpp>
@@ -95,7 +96,9 @@ private:
     }
 
 public:
-    unbuffered_channel() = default;
+    unbuffered_channel() : // non-default constructor to avoid bug in gcc 4.8
+        slot_( nullptr),
+        closed_( false) {}
 
     ~unbuffered_channel() {
         close();
@@ -155,7 +158,7 @@ public:
             }
 
             waiting_producers_.suspend_and_wait( lk, active_ctx);
-            // resumed, slot mabye free
+            // resumed, slot maybe free
         }
     }
 
@@ -188,7 +191,7 @@ public:
                 continue;
             }
             waiting_producers_.suspend_and_wait( lk, active_ctx);
-            // resumed, slot mabye free
+            // resumed, slot maybe free
         }
     }
 
@@ -319,7 +322,7 @@ public:
                 continue;
             }
             waiting_consumers_.suspend_and_wait( lk, active_ctx);
-            // resumed, slot mabye set
+            // resumed, slot maybe set
         }
     }
 
@@ -336,7 +339,7 @@ public:
                 value_type value = std::move( s->value);
                 // notify context
                 s->w.wake();
-                return std::move( value);
+                return value;
             }
             detail::spinlock_lock lk{ splk_consumers_ };
             if ( BOOST_UNLIKELY( is_closed() ) ) {
@@ -348,7 +351,7 @@ public:
                 continue;
             }
             waiting_consumers_.suspend_and_wait( lk, active_ctx);
-            // resumed, slot mabye set
+            // resumed, slot maybe set
         }
     }
 
@@ -397,11 +400,17 @@ public:
         unbuffered_channel  *            chan_{ nullptr };
         alignas(value_type) storage_type storage_;
 
+        // Launder the pointer to the object placement-constructed in storage.
+        value_type * get_value_ptr_() noexcept {
+            return boost::core::launder(
+                reinterpret_cast< value_type * >( std::addressof( storage_) ) );
+        }
+
         void increment_( bool initial = false) {
             BOOST_ASSERT( nullptr != chan_);
             try {
                 if ( ! initial) {
-                    reinterpret_cast< value_type * >( std::addressof( storage_) )->~value_type();
+                    get_value_ptr_()->~value_type();
                 }
                 ::new ( static_cast< void * >( std::addressof( storage_) ) ) value_type{ chan_->value_pop() };
             } catch ( fiber_error const&) {
@@ -451,11 +460,11 @@ public:
         const iterator operator++( int) = delete;
 
         reference_t operator*() noexcept {
-            return * reinterpret_cast< value_type * >( std::addressof( storage_) );
+            return * get_value_ptr_();
         }
 
         pointer_t operator->() noexcept {
-            return reinterpret_cast< value_type * >( std::addressof( storage_) );
+            return get_value_ptr_();
         }
     };
 

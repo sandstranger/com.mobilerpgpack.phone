@@ -1,4 +1,4 @@
-// Copyright (c) 2018-2025 Jean-Louis Leroy
+// Copyright (c) 2017-2026 Jean-Louis Leroy
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -19,9 +19,30 @@ namespace boost::openmethod::policies {
 //! disabled. `virtual_ptr` must be constructed using @ref final_virtual_ptr (or
 //! its equivalents for smart pointers).
 //!
+//! Each module of a program has its own copy of those variables, unless the
+//! dynamic linker merges them, which it does not do on Windows, nor for symbols
+//! with hidden visibility. A class used by several modules then has one
+//! `type_id` per module, and the registry takes the copies for unrelated
+//! classes. Use @ref named_static_rtti in a program that shares a registry
+//! across modules.
+//!
 //! @par Example
-//! TODO
-//! include::example$static_rtti.cpp[tag=all]
+//!
+//! Selecting the policy. The registry is declared before
+//! `<boost/openmethod/core.hpp>` (or any header that includes it, like
+//! `<boost/openmethod.hpp>`), and defined after it:
+//!
+//! include:static_rtti.cpp#registry
+//!
+//! The classes and the method need no RTTI, and need not be polymorphic:
+//!
+//! include:static_rtti.cpp#classes
+//!
+//! Every `virtual_ptr` has to be created where the exact class is known:
+//!
+//! include:static_rtti.cpp#dispatch
+//!
+//! @see [Custom RTTI](xref:ROOT:custom_rtti.adoc)
 struct static_rtti : rtti {
     //! A RttiFn metafunction.
     //!
@@ -36,9 +57,10 @@ struct static_rtti : rtti {
         //! Returns the @ref type_id of `Class`.
         //!
         //! @tparam Class A class.
-        template<typename T>
+        template<class Class>
         static auto static_type() -> type_id {
             static char id;
+
             return &id;
         }
     };

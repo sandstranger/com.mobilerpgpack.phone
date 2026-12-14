@@ -2,7 +2,7 @@
 #define BOOST_UUID_UUID_IO_HPP_INCLUDED
 
 // Copyright 2009 Andy Tompkins
-// Copyright 2024 Peter Dimov
+// Copyright 2024-2026 Peter Dimov
 // Distributed under the Boost Software License, Version 1.0.
 // https://www.boost.org/LICENSE_1_0.txt
 
@@ -16,7 +16,13 @@
 #include <ios>
 #include <iterator>
 #include <string>
+#include <locale>
 #include <cstddef>
+
+#if !defined(BOOST_NO_CXX20_HDR_FORMAT)
+# include <format>
+# include <string_view>
+#endif
 
 namespace boost {
 namespace uuids {
@@ -115,6 +121,11 @@ std::basic_ostream<Ch, Traits>& operator<<( std::basic_ostream<Ch, Traits>& os, 
     alignas( 16 ) Ch tmp[ 37 ];
     to_chars( u, tmp );
 
+    if( os.flags() & std::ios_base::uppercase )
+    {
+        std::use_facet< std::ctype<Ch> >( os.getloc() ).toupper( tmp + 0, tmp + 36 );
+    }
+
     os << tmp;
     return os;
 }
@@ -159,5 +170,33 @@ inline std::wstring to_wstring( uuid const& u )
 }
 
 }} //namespace boost::uuids
+
+// std::format support
+
+#if !defined(BOOST_NO_CXX20_HDR_FORMAT)
+
+template<> class std::formatter<boost::uuids::uuid, char>
+{
+private:
+
+    std::formatter<std::string_view, char> fmt_;
+
+public:
+
+    constexpr auto parse( std::format_parse_context& ctx )
+    {
+        return fmt_.parse( ctx );
+    }
+
+    template<class Context> auto format( boost::uuids::uuid const& u, Context& ctx ) const
+    {
+        alignas( 16 ) char tmp[ 37 ];
+        boost::uuids::to_chars( u, tmp );
+
+        return fmt_.format( tmp, ctx );
+    }
+};
+
+#endif
 
 #endif // BOOST_UUID_UUID_IO_HPP_INCLUDED

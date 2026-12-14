@@ -59,7 +59,8 @@ namespace container {
 //!
 //! \tparam Key is the type to be inserted in the set, which is also the key_type
 //! \tparam Compare is the comparison functor used to order keys
-//! \tparam Allocator is the allocator to be used to allocate memory for this container
+//! \tparam Allocator is the allocator to be used to allocate memory for this container.
+//!   An allocator whose \c value_type is \c void is rebound to \c Key.
 //! \tparam Options is an packed option type generated using using boost::container::tree_assoc_options.
 template <class Key, class Compare = std::less<Key>, class Allocator = new_allocator<Key>, class Options = void>
 #else
@@ -116,7 +117,8 @@ class set
    
    inline set()
       BOOST_NOEXCEPT_IF(dtl::is_nothrow_default_constructible<allocator_type>::value &&
-                        dtl::is_nothrow_default_constructible<Compare>::value)
+                        dtl::is_nothrow_default_constructible<Compare>::value &&
+                        dtl::is_nothrow_copy_constructible<Compare>::value)
       : base_t()
    {}
 
@@ -336,7 +338,7 @@ class set
    //!
    //! <b>Postcondition</b>: x is emptied.
    inline set(BOOST_RV_REF(set) x)
-      BOOST_NOEXCEPT_IF(boost::container::dtl::is_nothrow_move_constructible<Compare>::value)
+      BOOST_NOEXCEPT_IF(boost::container::dtl::is_nothrow_copy_constructible<Compare>::value)
       : base_t(BOOST_MOVE_BASE(base_t, x))
    {}
 
@@ -350,8 +352,15 @@ class set
    //! <b>Effects</b>: Move constructs a set using the specified allocator.
    //!                 Constructs *this using x's resources.
    //!
+   //! <b>Throws</b>: Nothing if allocator_traits_type::is_always_equal::value is true and the
+   //!   copy constructor and swap of Compare do not throw. Otherwise, if allocation or
+   //!   value_type's move constructor throws.
+   //!
    //! <b>Complexity</b>: Constant if a == x.get_allocator(), linear otherwise.
    inline set(BOOST_RV_REF(set) x, const BOOST_CONTAINER_DOC1ST(allocator_type, typename dtl::type_identity<allocator_type>::type) &a)
+      BOOST_NOEXCEPT_IF(allocator_traits_type::is_always_equal::value &&
+                       dtl::is_nothrow_copy_constructible<Compare>::value &&
+                       dtl::is_nothrow_swappable<Compare>::value)
       : base_t(BOOST_MOVE_BASE(base_t, x), a)
    {}
 
@@ -372,8 +381,17 @@ class set
    inline set& operator=(BOOST_RV_REF(set) x)
       BOOST_NOEXCEPT_IF( (allocator_traits_type::propagate_on_container_move_assignment::value ||
                           allocator_traits_type::is_always_equal::value) &&
-                           boost::container::dtl::is_nothrow_move_assignable<Compare>::value)
+                           boost::container::dtl::is_nothrow_copy_assignable<Compare>::value)
    {  return static_cast<set&>(this->base_t::operator=(BOOST_MOVE_BASE(base_t, x)));  }
+
+   //! <b>Effects</b>: x.swap(y)
+   //!
+   //! <b>Throws</b>: If x.swap(y) throws. It is noexcept if x.swap(y) is noexcept.
+   //!
+   //! <b>Complexity</b>: Constant.
+   inline friend void swap(set& x, set& y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
 #if !defined(BOOST_NO_CXX11_HDR_INITIALIZER_LIST)
    //! <b>Effects</b>: Copy all elements from il to *this.
@@ -539,6 +557,7 @@ class set
    //!
    //! <b>Throws</b>: If memory allocation throws or
    //!   Key's in-place constructor throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic.
    template <class... Args>
@@ -552,6 +571,9 @@ class set
    //!   should start to search.
    //!
    //! <b>Returns</b>: An iterator pointing to the element with key equivalent to the key of x.
+   //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic.
    template <class... Args>
@@ -582,6 +604,9 @@ class set
    //!   if the insertion takes place, and the iterator component of the pair
    //!   points to the element with key equivalent to the key of x.
    //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
+   //!
    //! <b>Complexity</b>: Logarithmic.
    std::pair<iterator, bool> insert(const value_type &x)
    {  return this->base_t::insert_unique_convertible(x); }
@@ -592,6 +617,9 @@ class set
    //! <b>Returns</b>: The bool component of the returned pair is true if and only
    //!   if the insertion takes place, and the iterator component of the pair
    //!   points to the element with key equivalent to the key of x.
+   //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic.
    std::pair<iterator, bool> insert(value_type &&x)
@@ -606,6 +634,9 @@ class set
    //! <b>Returns</b>: The bool component of the returned pair is true if and only
    //!   if the insertion takes place, and the iterator component of the pair
    //!   points to the element with key equivalent to the key of x.
+   //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic.
    template <class K>
@@ -627,6 +658,9 @@ class set
    //! <b>Returns</b>: An iterator pointing to the element with key equivalent
    //!   to the key of x.
    //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
+   //!
    //! <b>Complexity</b>: Logarithmic in general, but amortized constant if t
    //!   is inserted right before p.
    iterator insert(const_iterator p, const value_type &x)
@@ -636,6 +670,9 @@ class set
    //!   p is a hint pointing to where the insert should start to search.
    //!
    //! <b>Returns</b>: An iterator pointing to the element with key equivalent to the key of x.
+   //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic.
    iterator insert(const_iterator p, value_type &&x)
@@ -651,6 +688,9 @@ class set
    //!   p is a hint pointing to where the insert should start to search.
    //!
    //! <b>Returns</b>: An iterator pointing to the element with key equivalent to the key of x.
+   //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic.
    template <class K>
@@ -696,10 +736,16 @@ class set
 #endif
 
    //! @copydoc ::boost::container::map::insert(node_type&&)
+   //!
+   //! <b>Throws</b>: If the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    inline insert_return_type insert(BOOST_RV_REF_BEG_IF_CXX11 node_type BOOST_RV_REF_END_IF_CXX11 nh)
    {  return this->base_t::insert_unique_node(boost::move(nh));  }
 
    //! @copydoc ::boost::container::map::insert(const_iterator, node_type&&)
+   //!
+   //! <b>Throws</b>: If the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    inline insert_return_type insert(const_iterator hint, BOOST_RV_REF_BEG_IF_CXX11 node_type BOOST_RV_REF_END_IF_CXX11 nh)
    {  return this->base_t::insert_unique_node(hint, boost::move(nh));  }
 
@@ -778,7 +824,9 @@ class set
 
    //! <b>Effects</b>: Swaps the contents of *this and x.
    //!
-   //! <b>Throws</b>: Nothing.
+   //! <b>Throws</b>: If the swap of the comparison objects throws. It is noexcept
+   //!   if allocator_traits_type::is_always_equal::value is true and the swap of
+   //!   Compare is noexcept.
    //!
    //! <b>Complexity</b>: Constant.
    void swap(set& x)
@@ -856,7 +904,9 @@ class set
    template<typename K>
    BOOST_CONTAINER_NODISCARD inline
       size_type count(const K& x) const
-   {  return static_cast<size_type>(this->find(x) != this->cend());  }
+      //Don't use find() != end optimization here as transparent comparators with key K might
+      //return a different range than key_type (which can only return a single element range)
+   {  return this->base_t::count(x);  }
 
    #if defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
 
@@ -962,7 +1012,9 @@ class set
    //! <b>Complexity</b>: Logarithmic
    template<typename K>
    inline std::pair<iterator,iterator> equal_range(const K& x)
-   {  return this->base_t::lower_bound_range(x);  }
+      //Don't use lower_bound_range optimization here as transparent comparators with key K might
+      //return a different range than key_type (which can only return a single element range)
+   {  return this->base_t::equal_range(x);  }
 
    //! <b>Requires</b>: This overload is available only if
    //! key_compare::is_transparent exists.
@@ -972,7 +1024,9 @@ class set
    //! <b>Complexity</b>: Logarithmic
    template<typename K>
    inline std::pair<const_iterator,const_iterator> equal_range(const K& x) const
-   {  return this->base_t::lower_bound_range(x);  }
+      //Don't use lower_bound_range optimization here as transparent comparators with key K might
+      //return a different range than key_type (which can only return a single element range)
+   {  return this->base_t::equal_range(x);  }
 
    #if defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
 
@@ -1011,12 +1065,6 @@ class set
    //! <b>Complexity</b>: Linear to the number of elements in the container.
    friend bool operator>=(const set& x, const set& y);
 
-   //! <b>Effects</b>: x.swap(y)
-   //!
-   //! <b>Complexity</b>: Constant.
-   friend void swap(set& x, set& y)
-      BOOST_NOEXCEPT_IF(  allocator_traits_type::is_always_equal::value
-                                 && boost::container::dtl::is_nothrow_swappable<Compare>::value );
 
    #endif   //#if defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
 };
@@ -1139,7 +1187,8 @@ namespace container {
 //!
 //! \tparam Key is the type to be inserted in the set, which is also the key_type
 //! \tparam Compare is the comparison functor used to order keys
-//! \tparam Allocator is the allocator to be used to allocate memory for this container
+//! \tparam Allocator is the allocator to be used to allocate memory for this container.
+//!   An allocator whose \c value_type is \c void is rebound to \c Key.
 //! \tparam Options is an packed option type generated using using boost::container::tree_assoc_options.
 template <class Key, class Compare = std::less<Key>, class Allocator = new_allocator<Key>, class Options = tree_assoc_defaults >
 #else
@@ -1193,7 +1242,8 @@ class multiset
    //! @copydoc ::boost::container::set::set()
    inline multiset()
       BOOST_NOEXCEPT_IF(dtl::is_nothrow_default_constructible<allocator_type>::value &&
-                        dtl::is_nothrow_default_constructible<Compare>::value)
+                        dtl::is_nothrow_default_constructible<Compare>::value &&
+                        dtl::is_nothrow_copy_constructible<Compare>::value)
       : base_t()
    {}
 
@@ -1336,7 +1386,7 @@ class multiset
 
    //! @copydoc ::boost::container::set::set(set &&)
    inline multiset(BOOST_RV_REF(multiset) x)
-      BOOST_NOEXCEPT_IF(boost::container::dtl::is_nothrow_move_constructible<Compare>::value)
+      BOOST_NOEXCEPT_IF(boost::container::dtl::is_nothrow_copy_constructible<Compare>::value)
       : base_t(BOOST_MOVE_BASE(base_t, x))
    {}
 
@@ -1347,6 +1397,9 @@ class multiset
 
    //! @copydoc ::boost::container::set::set(set &&, const allocator_type &)
    inline multiset(BOOST_RV_REF(multiset) x, const BOOST_CONTAINER_DOC1ST(allocator_type, typename dtl::type_identity<allocator_type>::type) &a)
+      BOOST_NOEXCEPT_IF(allocator_traits_type::is_always_equal::value &&
+                       dtl::is_nothrow_copy_constructible<Compare>::value &&
+                       dtl::is_nothrow_swappable<Compare>::value)
       : base_t(BOOST_MOVE_BASE(base_t, x), a)
    {}
 
@@ -1358,8 +1411,17 @@ class multiset
    inline multiset& operator=(BOOST_RV_REF(multiset) x)
       BOOST_NOEXCEPT_IF( (allocator_traits_type::propagate_on_container_move_assignment::value ||
                           allocator_traits_type::is_always_equal::value) &&
-                           boost::container::dtl::is_nothrow_move_assignable<Compare>::value)
+                           boost::container::dtl::is_nothrow_copy_assignable<Compare>::value)
    {  return static_cast<multiset&>(this->base_t::operator=(BOOST_MOVE_BASE(base_t, x)));  }
+
+   //! <b>Effects</b>: x.swap(y)
+   //!
+   //! <b>Throws</b>: If x.swap(y) throws. It is noexcept if x.swap(y) is noexcept.
+   //!
+   //! <b>Complexity</b>: Constant.
+   inline friend void swap(multiset& x, multiset& y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
 #if !defined(BOOST_NO_CXX11_HDR_INITIALIZER_LIST)
    //! @copydoc ::boost::container::set::operator=(std::initializer_list<value_type>)
@@ -1434,6 +1496,9 @@ class multiset
    //!   std::forward<Args>(args)... and returns the iterator pointing to the
    //!   newly inserted element.
    //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
+   //!
    //! <b>Complexity</b>: Logarithmic.
    template <class... Args>
    inline iterator emplace(BOOST_FWD_REF(Args)... args)
@@ -1444,6 +1509,9 @@ class multiset
    //!
    //! <b>Returns</b>: An iterator pointing to the element with key equivalent
    //!   to the key of x.
+   //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic in general, but amortized constant if t
    //!   is inserted right before p.
@@ -1471,6 +1539,9 @@ class multiset
    //! <b>Effects</b>: Inserts x and returns the iterator pointing to the
    //!   newly inserted element.
    //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
+   //!
    //! <b>Complexity</b>: Logarithmic.
    iterator insert(const value_type &x);
 
@@ -1478,6 +1549,9 @@ class multiset
    //!
    //! <b>Returns</b>: An iterator pointing to the element with key equivalent
    //!   to the key of x.
+   //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic in general, but amortized constant if t
    //!   is inserted right before p.
@@ -1493,6 +1567,9 @@ class multiset
    //! <b>Returns</b>: An iterator pointing to the element with key equivalent
    //!   to the key of x.
    //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
+   //!
    //! <b>Complexity</b>: Logarithmic in general, but amortized constant if t
    //!   is inserted right before p.
    iterator insert(const_iterator p, const value_type &x);
@@ -1502,6 +1579,9 @@ class multiset
    //!
    //! <b>Returns</b>: An iterator pointing to the element with key equivalent
    //!   to the key of x.
+   //!
+   //! <b>Throws</b>: If memory allocation, the construction of the element or the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    //!
    //! <b>Complexity</b>: Logarithmic in general, but amortized constant if t
    //!   is inserted right before p.
@@ -1527,10 +1607,16 @@ class multiset
 #endif
 
    //! @copydoc ::boost::container::multimap::insert(node_type&&)
+   //!
+   //! <b>Throws</b>: If the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    inline iterator insert(BOOST_RV_REF_BEG_IF_CXX11 node_type BOOST_RV_REF_END_IF_CXX11 nh)
    {  return this->base_t::insert_equal_node(boost::move(nh));  }
 
    //! @copydoc ::boost::container::multimap::insert(const_iterator, node_type&&)
+   //!
+   //! <b>Throws</b>: If the comparison throws.
+   //!   If an exception is thrown, there are no effects.
    inline iterator insert(const_iterator hint, BOOST_RV_REF_BEG_IF_CXX11 node_type BOOST_RV_REF_END_IF_CXX11 nh)
    {  return this->base_t::insert_equal_node(hint, boost::move(nh));  }
 
@@ -1704,12 +1790,6 @@ class multiset
    //! <b>Complexity</b>: Linear to the number of elements in the container.
    friend bool operator>=(const multiset& x, const multiset& y);
 
-   //! <b>Effects</b>: x.swap(y)
-   //!
-   //! <b>Complexity</b>: Constant.
-   friend void swap(multiset& x, multiset& y)
-      BOOST_NOEXCEPT_IF(  allocator_traits_type::is_always_equal::value
-                                 && boost::container::dtl::is_nothrow_swappable<Compare>::value );
 
    #endif   //#if defined(BOOST_CONTAINER_DOXYGEN_INVOKED)
 };

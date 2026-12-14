@@ -21,11 +21,14 @@
 #  pragma once
 #endif
 
+#include <boost/intrusive/detail/workaround.hpp>
+
 #include <boost/intrusive/link_mode.hpp>
 #include <boost/intrusive/detail/mpl.hpp>
 #include <boost/intrusive/detail/ebo_functor_holder.hpp>
 #include <boost/intrusive/detail/algo_type.hpp>
 #include <boost/intrusive/detail/assert.hpp>
+#include <boost/intrusive/detail/simple_disposers.hpp>
 
 namespace boost {
 namespace intrusive {
@@ -54,7 +57,7 @@ struct node_cloner
       <const_pointer>::reference                            const_reference;
    typedef typename if_c<IsConst, const_reference, reference>::type reference_type;
 
-   node_cloner(F f, const ValueTraits *traits)
+   BOOST_INTRUSIVE_FORCEINLINE node_cloner(F f, const ValueTraits *traits)
       :  base_t(f), traits_(traits)
    {}
 
@@ -85,7 +88,7 @@ struct node_disposer
    static const bool safemode_or_autounlink =
       is_safe_autounlink<value_traits::link_mode>::value;
 
-   inline node_disposer(F f, const ValueTraits *cont)
+   BOOST_INTRUSIVE_FORCEINLINE node_disposer(F f, const ValueTraits *cont)
       :  base_t(f), traits_(cont)
    {}
 
@@ -97,6 +100,56 @@ struct node_disposer
    }
    const ValueTraits * const traits_;
 };
+
+//Node disposer when the user disposer is null_disposer and the link mode
+//is safe_link or auto_unlink. It only depends on the node algorithms
+template<class NodeAlgorithms>
+struct node_null_disposer
+{
+   typedef typename NodeAlgorithms::node_ptr    node_ptr;
+
+   BOOST_INTRUSIVE_FORCEINLINE node_null_disposer(null_disposer, const void *)
+   {}
+
+   BOOST_INTRUSIVE_FORCEINLINE void operator()(node_ptr p)
+   {  NodeAlgorithms::init(p);   }
+};
+
+template<class F, class ValueTraits, algo_types AlgoType>
+struct get_node_disposer
+{
+   typedef node_disposer<F, ValueTraits, AlgoType> type;
+};
+
+//Node disposer when the user disposer is null_disposer and the link mode
+//is normal_link. No dependencies
+struct node_noop_disposer
+{
+   BOOST_INTRUSIVE_FORCEINLINE node_noop_disposer(null_disposer, const void *)
+   {}
+
+   template<class NodePtr>
+   BOOST_INTRUSIVE_FORCEINLINE void operator()(const NodePtr &)
+   {}
+};
+
+template<class ValueTraits, algo_types AlgoType, bool SafeModeOrAutoUnlink = is_safe_autounlink<ValueTraits::link_mode>::value>
+struct get_node_null_disposer
+{
+   typedef node_null_disposer
+      <typename get_algo<AlgoType, typename ValueTraits::node_traits>::type> type;
+};
+
+template<class ValueTraits, algo_types AlgoType>
+struct get_node_null_disposer<ValueTraits, AlgoType, false>
+{
+   typedef node_noop_disposer type;
+};
+
+template<class ValueTraits, algo_types AlgoType>
+struct get_node_disposer<null_disposer, ValueTraits, AlgoType>
+   : get_node_null_disposer<ValueTraits, AlgoType>
+{};
 
 }  //namespace detail{
 }  //namespace intrusive{

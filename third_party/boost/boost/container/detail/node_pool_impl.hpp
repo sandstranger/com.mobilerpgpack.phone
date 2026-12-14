@@ -25,8 +25,10 @@
 #include <boost/container/detail/math_functions.hpp>
 #include <boost/container/detail/mpl.hpp>
 #include <boost/container/detail/pool_common.hpp>
+#include <boost/container/detail/placement_new.hpp>
 #include <boost/move/detail/to_raw_pointer.hpp>
 #include <boost/move/detail/force_ptr.hpp>
+#include <boost/move/adl_move_swap.hpp>
 #include <boost/container/detail/type_traits.hpp>
 
 #include <boost/intrusive/pointer_traits.hpp>
@@ -171,21 +173,40 @@ public:
    size_type& raw_high2()       { return m_high2; }
    size_type  raw_high2() const { return m_high2; }
 
-   packed_3n_bits_ref(const packed_3n_bits_ref& v)
-      : m_low(v.m_low), m_high1(v.m_high1), m_high2(v.m_high2)
-   {}
+   //Implicit copy constructor: keeps the class trivially copyable (passed in registers)
 private:
 
    //packed_3n_bits_ref& operator=(const packed_3n_bits_ref&);
 };
 
+//The first two data members of private_node_pool_impl. They are a base, and
+//the segment manager holder the next one, so that the segment manager pointer
+//keeps its place after them: Interprocess places the pools in shared memory
+//and we need to maintain the ABI of the class.
+template<class SizeType>
+struct private_node_pool_impl_sizes
+{
+   private_node_pool_impl_sizes()
+      : m_nodes_per_block(0), m_real_node_size(0)
+   {}
+
+   mutable SizeType m_nodes_per_block;
+   mutable SizeType m_real_node_size;
+};
+
 //This class uses packed_3n_bits_ref to store overalignment
-//values maintatin the ABI, since ABI-sensitive libraries like Interprocess
+//values maintaining the ABI, since ABI-sensitive libraries like Interprocess
 //rely on this type and types without overalignment must continue working
 //as before.
 template<class SegmentManagerBase>
 class private_node_pool_impl
+   : private private_node_pool_impl_sizes<typename SegmentManagerBase::size_type>
+   , private segment_manager_holder<SegmentManagerBase>
 {
+   typedef private_node_pool_impl_sizes
+      <typename SegmentManagerBase::size_type>              sizes_t;
+   typedef segment_manager_holder<SegmentManagerBase>       segment_manager_holder_t;
+
    //Non-copyable
    private_node_pool_impl();
    private_node_pool_impl(const private_node_pool_impl &);
@@ -225,9 +246,8 @@ class private_node_pool_impl
 
    //!Constructor from a segment manager. Never throws
    private_node_pool_impl(segment_manager_base_type *segment_mngr_base, size_type node_size, size_type nodes_per_block, size_type node_alignment)
-      : m_nodes_per_block(0)
-      , m_real_node_size(0)
-      , mp_segment_mngr_base(segment_mngr_base)
+      : sizes_t()
+      , segment_manager_holder_t(segment_mngr_base)
       , m_blocklist()
       , m_freelist()
       , m_allocated()
@@ -255,7 +275,7 @@ class private_node_pool_impl
       BOOST_CONSTEXPR_OR_CONST size_type max_aligned_shift = std::size_t((1u << 3u*list_node_align_bits) - 1);
       if (aligned_shift > max_aligned_shift) {
          BOOST_ASSERT(aligned_shift <= max_aligned_shift);  //Unsupported alignment
-         mp_segment_mngr_base = segment_mngr_base_ptr_t(); //Will crash on allocation
+         this->reset_segment_manager(); //Will crash on allocation
       }
 
       packed_3n_bits_ref_t packer(m_real_node_size, m_nodes_per_block, m_allocated);
@@ -282,8 +302,7 @@ class private_node_pool_impl
    }
 
    //!Returns the segment manager. Never throws
-   inline segment_manager_base_type* get_segment_manager_base()const
-   {  return boost::movelib::to_raw_pointer(mp_segment_mngr_base);  }
+   using segment_manager_holder_t::get_segment_manager_base;
 
    inline void *allocate_node()
    {  return this->priv_alloc_node();  }
@@ -333,23 +352,23 @@ class private_node_pool_impl
       typedef typename multiallocation_chain::iterator iterator;
       iterator it(chain.begin()), itend(chain.end());
       while(it != itend){
-         void *pElem = &*it;
+         void *pElem = boost::movelib::to_raw_pointer(*it);
          ++it;
          this->priv_dealloc_node(pElem);
       }
+      //The nodes are freed: leave the chain empty, so that it can be used again
+      chain.clear();
    }
 
    //!Deallocates all the free blocks of memory. Never throws
    void deallocate_free_blocks()
    {
-      typedef typename free_nodes_t::iterator nodelist_iterator;
       typename blockslist_t::iterator bit(m_blocklist.before_begin()),
                                       it(m_blocklist.begin()),
                                       itend(m_blocklist.end());
+      //The free node lists caches the last nodeso splicing O(1)
       free_nodes_t backup_list;
-      nodelist_iterator backup_list_last = backup_list.before_begin();
 
-      //Execute the algorithm and get an iterator to the last value
       packed_3n_bits_ref_t packer(m_real_node_size, m_nodes_per_block, m_allocated);
       size_type real_node_size   = packer.low_unpacked();
       size_type nodes_per_block  = packer.high1_unpacked();
@@ -360,11 +379,10 @@ class private_node_pool_impl
          //Collect all the nodes from the block pointed by it
          //and push them in the list
          free_nodes_t free_nodes;
-         nodelist_iterator last_it = free_nodes.before_begin();
          const void *addr = get_block_from_hook(&*it, blocksize);
 
          m_freelist.remove_and_dispose_if
-            (is_between(addr, blocksize), push_in_list(free_nodes, last_it));
+            (is_between(addr, blocksize), push_in_list(free_nodes));
 
          //If the number of nodes is equal to nodes_per_block
          //this means that the block can be deallocated
@@ -372,22 +390,12 @@ class private_node_pool_impl
             //Unlink the nodes
             free_nodes.clear();
             it = m_blocklist.erase_after(bit);
-            mp_segment_mngr_base->deallocate(const_cast<void*>(addr));
+            this->segment_manager_deallocate(const_cast<void*>(addr));
          }
          //Otherwise, insert them in the backup list, since the
          //next "remove_if" does not need to check them again.
          else{
-            //Assign the iterator to the last value if necessary
-            if(backup_list.empty() && !m_freelist.empty()){
-               backup_list_last = last_it;
-            }
-            //Transfer nodes. This is constant time.
-            backup_list.splice_after
-               ( backup_list.before_begin()
-               , free_nodes
-               , free_nodes.before_begin()
-               , last_it
-               , free_nodes.size());
+            backup_list.splice_after(backup_list.before_begin(), free_nodes);
             bit = it;
             ++it;
          }
@@ -396,12 +404,7 @@ class private_node_pool_impl
       BOOST_ASSERT(m_freelist.empty());
 
       //Now pass all the node to the free list again
-      m_freelist.splice_after
-         ( m_freelist.before_begin()
-         , backup_list
-         , backup_list.before_begin()
-         , backup_list_last
-         , backup_list.size());
+      m_freelist.splice_after(m_freelist.before_begin(), backup_list);
    }
 
    inline size_type num_free_nodes()
@@ -424,7 +427,7 @@ class private_node_pool_impl
       while(!m_blocklist.empty()){
          void *addr = get_block_from_hook(&m_blocklist.front(), blocksize);
          m_blocklist.pop_front();
-         mp_segment_mngr_base->deallocate(const_cast<void*>(addr));
+         this->segment_manager_deallocate(const_cast<void*>(addr));
       }
       //Just clear free node list
       m_freelist.clear();
@@ -434,31 +437,25 @@ class private_node_pool_impl
    {
       BOOST_ASSERT(this->get_real_node_size() == other.get_real_node_size());
       BOOST_ASSERT(this->get_real_num_node() == other.get_real_num_node());
-      std::swap(mp_segment_mngr_base, other.mp_segment_mngr_base);
+      this->swap_segment_manager(other);
       m_blocklist.swap(other.m_blocklist);
       m_freelist.swap(other.m_freelist);
-      std::swap(m_allocated, other.m_allocated);
+      ::boost::adl_move_swap(m_allocated, other.m_allocated);
    }
 
    private:
 
    struct push_in_list
    {
-      push_in_list(free_nodes_t &l, typename free_nodes_t::iterator &it)
-         :  slist_(l), last_it_(it)
+      explicit push_in_list(free_nodes_t &l)
+         :  slist_(l)
       {}
 
       void operator()(typename free_nodes_t::pointer p) const
-      {
-         slist_.push_front(*p);
-         if(slist_.size() == 1){ //Cache last element
-            ++last_it_ = slist_.begin();
-         }
-      }
+      {  slist_.push_front(*p);  }
 
       private:
       free_nodes_t &slist_;
-      typename free_nodes_t::iterator &last_it_;
    };
 
    struct is_between
@@ -529,14 +526,14 @@ class private_node_pool_impl
             //We allocate a new NodeBlock and put it as first
             //element in the free Node list
             char *pNode = reinterpret_cast<char*>
-               (mp_segment_mngr_base->allocate_aligned(blocksize + sizeof(list_node_t), mem_alignment));
+               (this->segment_manager_allocate_aligned(blocksize + sizeof(list_node_t), mem_alignment));
             char *pBlock = pNode;
             m_blocklist.push_front(get_block_hook(pBlock, blocksize));
 
             //We initialize all Nodes in Node Block to insert
             //them in the free Node list
             for(size_type j = 0; j < nodes_per_block; ++j, pNode += real_node_size){
-               m_freelist.push_front(*new (pNode) list_node_t);
+               m_freelist.push_front(*::new(pNode, boost_container_new_t()) list_node_t);
             }
          }
       }
@@ -569,12 +566,8 @@ class private_node_pool_impl
    }
 
    private:
-   typedef typename boost::intrusive::pointer_traits
-      <void_pointer>::template rebind_pointer<segment_manager_base_type>::type   segment_mngr_base_ptr_t;
-
-   mutable size_type m_nodes_per_block;
-   mutable size_type m_real_node_size;
-   segment_mngr_base_ptr_t mp_segment_mngr_base;   //Segment manager
+   using sizes_t::m_nodes_per_block;
+   using sizes_t::m_real_node_size;
    blockslist_t      m_blocklist;      //Intrusive container of blocks
    free_nodes_t      m_freelist;       //Intrusive container of free nods
    mutable size_type   m_allocated;      //Used nodes for debugging

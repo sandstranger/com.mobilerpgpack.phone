@@ -92,30 +92,30 @@ class unordered_set_impl
    /// @endcond
 
    public:
-   typedef typename implementation_defined::value_type                  value_type;
-   typedef typename implementation_defined::key_type                    key_type;
-   typedef typename implementation_defined::key_of_value                key_of_value;
-   typedef typename implementation_defined::value_traits                value_traits;
-   typedef typename implementation_defined::bucket_traits               bucket_traits;
-   typedef typename implementation_defined::pointer                     pointer;
-   typedef typename implementation_defined::const_pointer               const_pointer;
-   typedef typename implementation_defined::reference                   reference;
-   typedef typename implementation_defined::const_reference             const_reference;
-   typedef typename implementation_defined::difference_type             difference_type;
-   typedef typename implementation_defined::size_type                   size_type;
-   typedef typename implementation_defined::key_equal                   key_equal;
-   typedef typename implementation_defined::hasher                      hasher;
-   typedef typename implementation_defined::bucket_type                 bucket_type;
-   typedef typename implementation_defined::bucket_ptr                  bucket_ptr;
-   typedef typename implementation_defined::iterator                    iterator;
-   typedef typename implementation_defined::const_iterator              const_iterator;
-   typedef typename implementation_defined::insert_commit_data          insert_commit_data;
-   typedef typename implementation_defined::local_iterator              local_iterator;
-   typedef typename implementation_defined::const_local_iterator        const_local_iterator;
-   typedef typename implementation_defined::node_traits                 node_traits;
-   typedef typename implementation_defined::node                        node;
-   typedef typename implementation_defined::node_ptr                    node_ptr;
-   typedef typename implementation_defined::const_node_ptr              const_node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_type)             value_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_type)               key_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_of_value)           key_of_value;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_traits)  value_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::bucket_traits) bucket_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::pointer)                pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_pointer)          const_pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reference)              reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reference)        const_reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::difference_type)        difference_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::size_type)              size_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_equal)     key_equal;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::hasher)        hasher;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::bucket_type)            bucket_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::bucket_ptr)             bucket_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::iterator)               iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_iterator)         const_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::insert_commit_data)     insert_commit_data;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::local_iterator)         local_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_local_iterator)   const_local_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_traits)            node_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node)                   node;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_ptr)               node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_node_ptr)         const_node_ptr;
 
    public:
 
@@ -139,13 +139,28 @@ class unordered_set_impl
    {}
 
    //! @copydoc ::boost::intrusive::hashtable::hashtable(hashtable&&)
-   inline unordered_set_impl(BOOST_RV_REF(unordered_set_impl) x)
+   BOOST_INTRUSIVE_FORCEINLINE unordered_set_impl(BOOST_RV_REF(unordered_set_impl) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_constructible<hasher>::value &&
+                        ::boost::move_detail::is_nothrow_copy_constructible<key_equal>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<value_traits>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<bucket_traits>::value)
       :  table_type(BOOST_MOVE_BASE(table_type, x))
    {}
 
    //! @copydoc ::boost::intrusive::hashtable::operator=(hashtable&&)
-   inline unordered_set_impl& operator=(BOOST_RV_REF(unordered_set_impl) x)
+   BOOST_INTRUSIVE_FORCEINLINE unordered_set_impl& operator=(BOOST_RV_REF(unordered_set_impl) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<hasher>::value &&
+                        ::boost::move_detail::is_nothrow_copy_assignable<key_equal>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<bucket_traits>::value)
+   #endif
    {  return static_cast<unordered_set_impl&>(table_type::operator=(BOOST_MOVE_BASE(table_type, x))); }
+
+   //! @copydoc ::boost::intrusive::hashtable::swap
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(unordered_set_impl &x, unordered_set_impl &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
    //! @copydoc ::boost::intrusive::hashtable::~hashtable()
@@ -181,7 +196,7 @@ class unordered_set_impl
    //! @copydoc ::boost::intrusive::hashtable::size()const
    size_type size() const BOOST_NOEXCEPT;
 
-   //! @copydoc ::boost::intrusive::hashtable::hashtable
+   //! @copydoc ::boost::intrusive::hashtable::swap
    void swap(unordered_set_impl& other);
 
    //! @copydoc ::boost::intrusive::hashtable::clone_from(const hashtable&,Cloner,Disposer)
@@ -196,20 +211,20 @@ class unordered_set_impl
 
    //! @copydoc ::boost::intrusive::hashtable::clone_from(hashtable&&,Cloner,Disposer)
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(unordered_set_impl) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(unordered_set_impl) src, Cloner cloner, Disposer disposer)
    {  table_type::clone_from(BOOST_MOVE_BASE(table_type, src), cloner, disposer);  }
 
    //! @copydoc ::boost::intrusive::hashtable::insert_unique(reference)
-   inline std::pair<iterator, bool> insert(reference value)
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator, bool> insert(reference value)
    {  return table_type::insert_unique(value);  }
 
    //! @copydoc ::boost::intrusive::hashtable::insert_unique(Iterator,Iterator)
    template<class Iterator>
-   inline void insert(Iterator b, Iterator e)
+   BOOST_INTRUSIVE_FORCEINLINE void insert(Iterator b, Iterator e)
    {  table_type::insert_unique(b, e);  }
 
    //! @copydoc ::boost::intrusive::hashtable::insert_unique_check(const key_type&,insert_commit_data&)
-   inline std::pair<iterator, bool> insert_check(const key_type &key, insert_commit_data &commit_data)
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator, bool> insert_check(const key_type &key, insert_commit_data &commit_data)
    {  return table_type::insert_unique_check(key, commit_data); }
 
    //! @copydoc ::boost::intrusive::hashtable::insert_unique_check(const KeyType&,KeyHasher,KeyEqual,insert_commit_data&)
@@ -219,11 +234,11 @@ class unordered_set_impl
    {  return table_type::insert_unique_check(key, hash_func, key_value_equal, commit_data); }
 
    //! @copydoc ::boost::intrusive::hashtable::insert_unique_commit
-   inline iterator insert_commit(reference value, const insert_commit_data &commit_data) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator insert_commit(reference value, const insert_commit_data &commit_data) BOOST_NOEXCEPT
    {  return table_type::insert_unique_commit(value, commit_data); }
 
    //! @copydoc ::boost::intrusive::hashtable::insert_unique_fast_commit
-   inline iterator insert_fast_commit(reference value, const insert_commit_data &commit_data) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator insert_fast_commit(reference value, const insert_commit_data &commit_data) BOOST_NOEXCEPT
    {  return table_type::insert_unique_fast_commit(value, commit_data); }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
@@ -289,31 +304,31 @@ class unordered_set_impl
    #endif
 
    //! @copydoc ::boost::intrusive::hashtable::equal_range(const key_type&)
-   std::pair<iterator,iterator> equal_range(const key_type &key)
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator,iterator> equal_range(const key_type &key)
    {  return this->equal_range(key, this->hash_function(), this->key_eq());  }
 
    //! @copydoc ::boost::intrusive::hashtable::equal_range(const KeyType &,KeyHasher,KeyEqual)
    template<class KeyType, class KeyHasher, class KeyEqual>
-   std::pair<iterator,iterator> equal_range(const KeyType& key, KeyHasher hash_func, KeyEqual equal_func)
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator,iterator> equal_range(const KeyType& key, KeyHasher hash_func, KeyEqual equal_func)
    {  return this->priv_equal_range<iterator>(*this, key, hash_func, equal_func); }
 
    //! @copydoc ::boost::intrusive::hashtable::equal_range(const key_type&)const
-   std::pair<const_iterator, const_iterator>
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<const_iterator, const_iterator>
       equal_range(const key_type &key) const
    {  return this->equal_range(key, this->hash_function(), this->key_eq());  }
 
    //! @copydoc ::boost::intrusive::hashtable::equal_range(const KeyType &,KeyHasher,KeyEqual)const
    template<class KeyType, class KeyHasher, class KeyEqual>
-   std::pair<const_iterator, const_iterator>
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<const_iterator, const_iterator>
       equal_range(const KeyType& key, KeyHasher hash_func, KeyEqual equal_func) const
    {  return this->priv_equal_range<const_iterator>(*this, key, hash_func, equal_func); }
 
    #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
    //! @copydoc ::boost::intrusive::hashtable::iterator_to(reference)
-   iterator iterator_to(reference value) BOOST_NOEXCEPT;
+   iterator iterator_to(reference value);
 
    //! @copydoc ::boost::intrusive::hashtable::iterator_to(const_reference)const
-   const_iterator iterator_to(const_reference value) const BOOST_NOEXCEPT;
+   const_iterator iterator_to(const_reference value) const;
 
    //! @copydoc ::boost::intrusive::hashtable::s_local_iterator_to(reference)
    static local_iterator s_local_iterator_to(reference value) BOOST_NOEXCEPT;
@@ -386,33 +401,36 @@ class unordered_set_impl
 
    friend bool operator==(const unordered_set_impl &x, const unordered_set_impl &y)
    {
+      //Sizes are compared at the end if they are not constant time,
+      //as y might hold additional elements not found in x.
       BOOST_IF_CONSTEXPR(table_type::constant_time_size)
       if(x.size() != y.size()){
          return false;
       }
 
       //Find each element of x in y
-      for (const_iterator ix = x.cbegin(), ex = x.cend(), ey = y.cend(); ix != ex; ++ix){
+      size_type x_size = 0u;
+      for (const_iterator ix = x.cbegin(), ex = x.cend(), ey = y.cend(); ix != ex; ++ix, ++x_size){
          const_iterator iy = y.find(key_of_value()(*ix));
          if (iy == ey || !(*ix == *iy))
             return false;
       }
-      return true;
+      return table_type::constant_time_size || x_size == y.size();
    }
 
-   friend bool operator!=(const unordered_set_impl &x, const unordered_set_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator!=(const unordered_set_impl &x, const unordered_set_impl &y)
    {  return !(x == y); }
 
-   friend bool operator<(const unordered_set_impl &x, const unordered_set_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator<(const unordered_set_impl &x, const unordered_set_impl &y)
    {  return ::boost::intrusive::algo_lexicographical_compare(x.begin(), x.end(), y.begin(), y.end());  }
 
-   friend bool operator>(const unordered_set_impl &x, const unordered_set_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator>(const unordered_set_impl &x, const unordered_set_impl &y)
    {  return y < x;  }
 
-   friend bool operator<=(const unordered_set_impl &x, const unordered_set_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator<=(const unordered_set_impl &x, const unordered_set_impl &y)
    {  return !(y < x);  }
 
-   friend bool operator>=(const unordered_set_impl &x, const unordered_set_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator>=(const unordered_set_impl &x, const unordered_set_impl &y)
    {  return !(x < y);  }
 };
 
@@ -426,7 +444,8 @@ template<class T, class O1 = void, class O2 = void
                 , class O5 = void, class O6 = void
                 , class O7 = void, class O8 = void
                 , class O9 = void, class O10= void
-                , class O11 = void
+                , class O11 = void, class O12 = void
+                , class O13 = void
                 >
 #endif
 struct make_unordered_set
@@ -435,7 +454,7 @@ struct make_unordered_set
    typedef typename pack_options
       < hashtable_defaults,
          #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
-         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11
+         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13
          #else
          Options...
          #endif
@@ -471,14 +490,14 @@ struct make_unordered_set
 #ifndef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
 #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
-template<class T, class O1, class O2, class O3, class O4, class O5, class O6, class O7, class O8, class O9, class O10, class O11>
+template<class T, class O1, class O2, class O3, class O4, class O5, class O6, class O7, class O8, class O9, class O10, class O11, class O12, class O13>
 #else
 template<class T, class ...Options>
 #endif
 class unordered_set
    :  public make_unordered_set<T,
          #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
-         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11
+         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13
          #else
          Options...
          #endif
@@ -486,7 +505,7 @@ class unordered_set
 {
    typedef typename make_unordered_set<T,
          #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
-         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11
+         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13
          #else
          Options...
          #endif
@@ -525,19 +544,29 @@ class unordered_set
       :  Base(b, e, b_traits, hash_func, equal_func, v_traits)
    {}
 
-   inline unordered_set(BOOST_RV_REF(unordered_set) x)
+   BOOST_INTRUSIVE_FORCEINLINE unordered_set(BOOST_RV_REF(unordered_set) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline unordered_set& operator=(BOOST_RV_REF(unordered_set) x)
+   BOOST_INTRUSIVE_FORCEINLINE unordered_set& operator=(BOOST_RV_REF(unordered_set) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<unordered_set&>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(unordered_set &x, unordered_set &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const unordered_set &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const unordered_set &src, Cloner cloner, Disposer disposer)
    {  this->Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(unordered_set) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(unordered_set) src, Cloner cloner, Disposer disposer)
    {  this->Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 };
 
@@ -592,37 +621,37 @@ class unordered_multiset_impl
    /// @cond
    private:
    typedef hashtable_impl<ValueTraits, VoidOrKeyOfValue, VoidOrKeyHash, VoidOrKeyEqual, BucketTraits, SizeType, BoolFlags> table_type;
-   /// @endcond
 
    //Movable
    BOOST_MOVABLE_BUT_NOT_COPYABLE(unordered_multiset_impl)
 
    typedef table_type implementation_defined;
+   /// @endcond
 
    public:
-   typedef typename implementation_defined::value_type                  value_type;
-   typedef typename implementation_defined::key_type                    key_type;
-   typedef typename implementation_defined::value_traits                value_traits;
-   typedef typename implementation_defined::bucket_traits               bucket_traits;
-   typedef typename implementation_defined::pointer                     pointer;
-   typedef typename implementation_defined::const_pointer               const_pointer;
-   typedef typename implementation_defined::reference                   reference;
-   typedef typename implementation_defined::const_reference             const_reference;
-   typedef typename implementation_defined::difference_type             difference_type;
-   typedef typename implementation_defined::size_type                   size_type;
-   typedef typename implementation_defined::key_equal                   key_equal;
-   typedef typename implementation_defined::hasher                      hasher;
-   typedef typename implementation_defined::bucket_type                 bucket_type;
-   typedef typename implementation_defined::bucket_ptr                  bucket_ptr;
-   typedef typename implementation_defined::iterator                    iterator;
-   typedef typename implementation_defined::const_iterator              const_iterator;
-   typedef typename implementation_defined::insert_commit_data          insert_commit_data;
-   typedef typename implementation_defined::local_iterator              local_iterator;
-   typedef typename implementation_defined::const_local_iterator        const_local_iterator;
-   typedef typename implementation_defined::node_traits                 node_traits;
-   typedef typename implementation_defined::node                        node;
-   typedef typename implementation_defined::node_ptr                    node_ptr;
-   typedef typename implementation_defined::const_node_ptr              const_node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_type)             value_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_type)               key_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_traits)           value_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::bucket_traits)          bucket_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::pointer)                pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_pointer)          const_pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reference)              reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reference)        const_reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::difference_type)        difference_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::size_type)              size_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_equal)              key_equal;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::hasher)                 hasher;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::bucket_type)            bucket_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::bucket_ptr)             bucket_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::iterator)               iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_iterator)         const_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::insert_commit_data)     insert_commit_data;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::local_iterator)         local_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_local_iterator)   const_local_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_traits)            node_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node)                   node;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_ptr)               node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_node_ptr)         const_node_ptr;
 
    public:
 
@@ -645,16 +674,29 @@ class unordered_multiset_impl
       :  table_type(false, b, e, b_traits, hash_func, equal_func, v_traits)
    {}
 
-   //! <b>Effects</b>: to-do
-   //!
-   inline unordered_multiset_impl(BOOST_RV_REF(unordered_multiset_impl) x)
+   //! @copydoc ::boost::intrusive::hashtable::hashtable(hashtable&&)
+   BOOST_INTRUSIVE_FORCEINLINE unordered_multiset_impl(BOOST_RV_REF(unordered_multiset_impl) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_constructible<hasher>::value &&
+                        ::boost::move_detail::is_nothrow_copy_constructible<key_equal>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<value_traits>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<bucket_traits>::value)
       :  table_type(BOOST_MOVE_BASE(table_type, x))
    {}
 
-   //! <b>Effects</b>: to-do
-   //!
-   inline unordered_multiset_impl& operator=(BOOST_RV_REF(unordered_multiset_impl) x)
+   //! @copydoc ::boost::intrusive::hashtable::operator=(hashtable&&)
+   BOOST_INTRUSIVE_FORCEINLINE unordered_multiset_impl& operator=(BOOST_RV_REF(unordered_multiset_impl) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<hasher>::value &&
+                        ::boost::move_detail::is_nothrow_copy_assignable<key_equal>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<bucket_traits>::value)
+   #endif
    {  return static_cast<unordered_multiset_impl&>(table_type::operator=(BOOST_MOVE_BASE(table_type, x)));  }
+
+   //! @copydoc ::boost::intrusive::hashtable::swap
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(unordered_multiset_impl &x, unordered_multiset_impl &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
@@ -691,7 +733,7 @@ class unordered_multiset_impl
    //! @copydoc ::boost::intrusive::hashtable::size()const
    size_type size() const BOOST_NOEXCEPT;
 
-   //! @copydoc ::boost::intrusive::hashtable::hashtable
+   //! @copydoc ::boost::intrusive::hashtable::swap
    void swap(unordered_multiset_impl& other);
 
    //! @copydoc ::boost::intrusive::hashtable::clone_from(const hashtable&,Cloner,Disposer)
@@ -706,16 +748,16 @@ class unordered_multiset_impl
 
    //! @copydoc ::boost::intrusive::hashtable::clone_from(hashtable&&,Cloner,Disposer)
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(unordered_multiset_impl) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(unordered_multiset_impl) src, Cloner cloner, Disposer disposer)
    {  table_type::clone_from(BOOST_MOVE_BASE(table_type, src), cloner, disposer);  }
 
    //! @copydoc ::boost::intrusive::hashtable::insert_equal(reference)
-   inline iterator insert(reference value)
+   BOOST_INTRUSIVE_FORCEINLINE iterator insert(reference value)
    {  return table_type::insert_equal(value);  }
 
    //! @copydoc ::boost::intrusive::hashtable::insert_equal(Iterator,Iterator)
    template<class Iterator>
-   inline void insert(Iterator b, Iterator e)
+   BOOST_INTRUSIVE_FORCEINLINE void insert(Iterator b, Iterator e)
    {  table_type::insert_equal(b, e);  }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
@@ -796,10 +838,10 @@ class unordered_multiset_impl
       equal_range(const KeyType& key, KeyHasher hash_func, KeyEqual equal_func) const;
 
    //! @copydoc ::boost::intrusive::hashtable::iterator_to(reference)
-   iterator iterator_to(reference value) BOOST_NOEXCEPT;
+   iterator iterator_to(reference value);
 
    //! @copydoc ::boost::intrusive::hashtable::iterator_to(const_reference)const
-   const_iterator iterator_to(const_reference value) const BOOST_NOEXCEPT;
+   const_iterator iterator_to(const_reference value) const;
 
    //! @copydoc ::boost::intrusive::hashtable::s_local_iterator_to(reference)
    static local_iterator s_local_iterator_to(reference value) BOOST_NOEXCEPT;
@@ -881,7 +923,8 @@ template<class T, class O1 = void, class O2 = void
                 , class O5 = void, class O6 = void
                 , class O7 = void, class O8 = void
                 , class O9 = void, class O10= void
-                , class O11 = void
+                , class O11 = void, class O12 = void
+                , class O13 = void
                 >
 #endif
 struct make_unordered_multiset
@@ -890,7 +933,7 @@ struct make_unordered_multiset
    typedef typename pack_options
       < hashtable_defaults,
          #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
-         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11
+         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13
          #else
          Options...
          #endif
@@ -926,14 +969,14 @@ struct make_unordered_multiset
 #ifndef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
 #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
-template<class T, class O1, class O2, class O3, class O4, class O5, class O6, class O7, class O8, class O9, class O10, class O11>
+template<class T, class O1, class O2, class O3, class O4, class O5, class O6, class O7, class O8, class O9, class O10, class O11, class O12, class O13>
 #else
 template<class T, class ...Options>
 #endif
 class unordered_multiset
    :  public make_unordered_multiset<T,
          #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
-         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11
+         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13
          #else
          Options...
          #endif
@@ -942,7 +985,7 @@ class unordered_multiset
    typedef typename make_unordered_multiset
       <T,
          #if !defined(BOOST_INTRUSIVE_VARIADIC_TEMPLATES)
-         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10
+         O1, O2, O3, O4, O5, O6, O7, O8, O9, O10, O11, O12, O13
          #else
          Options...
          #endif
@@ -980,19 +1023,29 @@ class unordered_multiset
       :  Base(b, e, b_traits, hash_func, equal_func, v_traits)
    {}
 
-   inline unordered_multiset(BOOST_RV_REF(unordered_multiset) x)
+   BOOST_INTRUSIVE_FORCEINLINE unordered_multiset(BOOST_RV_REF(unordered_multiset) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline unordered_multiset& operator=(BOOST_RV_REF(unordered_multiset) x)
+   BOOST_INTRUSIVE_FORCEINLINE unordered_multiset& operator=(BOOST_RV_REF(unordered_multiset) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<unordered_multiset&>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(unordered_multiset &x, unordered_multiset &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const unordered_multiset &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const unordered_multiset &src, Cloner cloner, Disposer disposer)
    {  this->Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(unordered_multiset) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(unordered_multiset) src, Cloner cloner, Disposer disposer)
    {  this->Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 };
 

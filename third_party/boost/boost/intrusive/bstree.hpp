@@ -13,9 +13,11 @@
 #define BOOST_INTRUSIVE_BSTREE_HPP
 
 #include <boost/intrusive/detail/config_begin.hpp>
+#include <boost/intrusive/detail/workaround.hpp>
 #include <boost/intrusive/intrusive_fwd.hpp>
 
 #include <boost/intrusive/detail/assert.hpp>
+#include <boost/assert.hpp>   //BOOST_ASSERT, BOOST_ASSERT_IS_VOID
 #include <boost/intrusive/intrusive_fwd.hpp>
 #include <boost/intrusive/bs_set_hook.hpp>
 #include <boost/intrusive/detail/tree_node.hpp>
@@ -29,6 +31,7 @@
 #include <boost/intrusive/detail/reverse_iterator.hpp>
 #include <boost/intrusive/detail/exception_disposer.hpp>
 #include <boost/intrusive/detail/node_cloner_disposer.hpp>
+#include <boost/intrusive/detail/value_traits_holder.hpp>
 #include <boost/intrusive/detail/key_nodeptr_comp.hpp>
 #include <boost/intrusive/detail/simple_disposers.hpp>
 #include <boost/intrusive/detail/size_holder.hpp>
@@ -42,6 +45,7 @@
 #include <boost/intrusive/parent_from_member.hpp>
 #include <boost/move/utility_core.hpp>
 #include <boost/move/adl_move_swap.hpp>
+#include <boost/move/detail/type_traits.hpp>   //is_nothrow_copy_constructible, ...
 
 #include <boost/intrusive/detail/minimal_pair_header.hpp>
 #include <cstddef>   //size_t...
@@ -55,6 +59,189 @@ namespace boost {
 namespace intrusive {
 
 /// @cond
+
+namespace detail {
+
+//Operations of bstree_impl that only depend on the node algorithms, the size holder
+//and the link mode (not on ValueTraits or the comparison)
+template<class NodeAlgorithms, class SizeTraits, bool SafeModeOrAutoUnlink>
+struct bstree_node_ops
+{
+   typedef typename NodeAlgorithms::node_traits    node_traits;
+   typedef typename node_traits::node_ptr          node_ptr;
+   typedef typename node_traits::const_node_ptr    const_node_ptr;
+   typedef typename SizeTraits::size_type          size_type;
+   static const bool constant_time_size = SizeTraits::constant_time_size;
+   //The size holder is empty and might be a temporary if constant_time_size is false
+   typedef typename detail::if_c
+      <constant_time_size, SizeTraits &, SizeTraits>::type        size_traits_ref;
+   typedef typename detail::if_c
+      <constant_time_size, const SizeTraits &, SizeTraits>::type  const_size_traits_ref;
+
+   static size_type size(const_node_ptr header, const_size_traits_ref sz) BOOST_NOEXCEPT
+   {
+      (void)header; (void)sz;
+      BOOST_IF_CONSTEXPR(constant_time_size)
+         return sz.get_size();
+      else
+         return (size_type)NodeAlgorithms::size(header);
+   }
+
+   //Erases n from the tree and initializes it, if needed
+   static void erase(node_ptr header, node_ptr n, size_traits_ref sz) BOOST_NOEXCEPT
+   {
+      BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!SafeModeOrAutoUnlink || !NodeAlgorithms::unique(n));
+      NodeAlgorithms::erase(header, n);
+      sz.decrement();
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink)
+         NodeAlgorithms::init(n);
+   }
+
+   //Erases [b, e) from the tree, initializes the nodes, if needed,
+   //and returns the number of erased nodes
+   static size_type erase(node_ptr header, node_ptr b, node_ptr e, size_traits_ref sz) BOOST_NOEXCEPT
+   {
+      size_type n = 0;
+      while(b != e){
+         node_ptr const to_erase(b);
+         b = NodeAlgorithms::next_node(b);
+         bstree_node_ops::erase(header, to_erase, sz);
+         ++n;
+      }
+      return n;
+   }
+};
+
+//Header and size of a tree. The size is only stored if ConstantTimeSize is true, so that
+//this class never starts with an empty base (without empty_bases, MSVC adds padding
+//when a base class that is not the first base starts with an empty base).
+template<class HeaderHolder, class SizeType, bool ConstantTimeSize>
+struct bstree_header_size
+   : public size_holder<true, SizeType>
+{
+   typedef size_holder<true, SizeType>                         size_traits;
+   typedef size_traits &                                       size_traits_ref;
+   typedef const size_traits &                                 const_size_traits_ref;
+
+   HeaderHolder m_header;
+
+   BOOST_INTRUSIVE_FORCEINLINE size_traits_ref sz_traits() BOOST_NOEXCEPT
+   {  return *this;  }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_size_traits_ref sz_traits() const BOOST_NOEXCEPT
+   {  return *this;  }
+};
+
+template<class HeaderHolder, class SizeType>
+struct bstree_header_size<HeaderHolder, SizeType, false>
+{
+   //The size holder is empty and it's returned by value
+   typedef size_holder<false, SizeType>                        size_traits;
+   typedef size_traits                                         size_traits_ref;
+   typedef size_traits                                         const_size_traits_ref;
+
+   HeaderHolder m_header;
+
+   BOOST_INTRUSIVE_FORCEINLINE size_traits sz_traits() const BOOST_NOEXCEPT
+   {  return size_traits();  }
+};
+
+//Holds the size and the header of bstree_impl. Its members only depend on the node type,
+//the algorithms, the header holder, the size type and the link mode (not on ValueTraits
+//or the comparison), so that they are instantiated only once for all trees that share
+//the same node type.
+template< class NodeTraits, algo_types AlgoType, class HeaderHolder, class SizeType
+        , bool ConstantTimeSize, bool SafeModeOrAutoUnlink>
+class bstree_node_base
+   : public bstree_header_size<HeaderHolder, SizeType, ConstantTimeSize>
+{
+   typedef bstree_header_size<HeaderHolder, SizeType, ConstantTimeSize>   header_size_t;
+
+   public:
+   typedef SizeType                                            size_type;
+   typedef typename header_size_t::size_traits                 size_traits;
+   typedef typename header_size_t::size_traits_ref             size_traits_ref;
+   typedef typename header_size_t::const_size_traits_ref       const_size_traits_ref;
+   typedef typename get_algo<AlgoType, NodeTraits>::type       node_algorithms;
+   typedef bstree_node_ops
+      <node_algorithms, size_traits, SafeModeOrAutoUnlink>     node_ops;
+   typedef typename NodeTraits::node_ptr                       node_ptr;
+   typedef typename NodeTraits::const_node_ptr                 const_node_ptr;
+   typedef HeaderHolder                                        header_holder_type;
+
+   inline bstree_node_base() BOOST_NOEXCEPT
+   {
+      this->sz_traits().set_size(size_type(0));
+      node_algorithms::init_header(this->header_ptr());
+   }
+
+   //Detach all inserted nodes. This will add exception safety to bstree_impl
+   //constructors inserting elements.
+   ~bstree_node_base()
+   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
+      requires (SafeModeOrAutoUnlink)
+   #endif
+   {
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink){
+         node_algorithms::clear_and_dispose
+            (this->header_ptr(), node_null_disposer<node_algorithms>(null_disposer(), 0));
+         node_algorithms::init(this->header_ptr());
+      }
+   }
+
+   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
+   //Default destructor for normal links (allows conditional triviality)
+   ~bstree_node_base() requires (!SafeModeOrAutoUnlink) = default;
+   #endif
+
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr header_ptr() BOOST_NOEXCEPT
+   { return this->m_header.get_node(); }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_node_ptr header_ptr() const BOOST_NOEXCEPT
+   { return this->m_header.get_node(); }
+
+   //Obtains the base from the header holder of the end node
+   static bstree_node_base &priv_base_from_end_node(node_ptr p) BOOST_NOEXCEPT
+   {
+      header_holder_type* h = header_holder_type::get_holder(p);
+      return static_cast<bstree_node_base&>
+         (*boost::intrusive::get_parent_from_member<header_size_t, header_holder_type>(h, &header_size_t::m_header));
+   }
+
+   private:
+   //noncopyable
+   bstree_node_base(const bstree_node_base &);
+   bstree_node_base &operator=(const bstree_node_base &);
+
+   public:
+   bool empty() const BOOST_NOEXCEPT
+   {
+      BOOST_IF_CONSTEXPR(ConstantTimeSize){
+         return !this->sz_traits().get_size();
+      }
+      else{
+         return node_algorithms::unique(this->header_ptr());
+      }
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE size_type size() const BOOST_NOEXCEPT
+   {  return node_ops::size(this->header_ptr(), this->sz_traits());   }
+
+   void clear() BOOST_NOEXCEPT
+   {
+      BOOST_IF_CONSTEXPR(SafeModeOrAutoUnlink){
+         node_algorithms::clear_and_dispose
+            (this->header_ptr(), node_null_disposer<node_algorithms>(null_disposer(), 0));
+      }
+      node_algorithms::init_header(this->header_ptr());
+      this->sz_traits().set_size(size_type(0));
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE void rebalance() BOOST_NOEXCEPT
+   {  node_algorithms::rebalance(this->header_ptr()); }
+};
+
+}  //namespace detail{
 
 struct default_bstree_hook_applier
 {  template <class T> struct apply{ typedef typename T::default_bstree_hook type;  };  };
@@ -75,7 +262,7 @@ struct bstree_defaults
    typedef void header_holder_type;
 };
 
-template<class ValueTraits, algo_types AlgoType, typename HeaderHolder>
+template<class ValueTraits, algo_types AlgoType, typename HeaderHolder, class SizeType, bool ConstantTimeSize>
 struct bstbase3
 {
    typedef ValueTraits                                               value_traits;
@@ -98,95 +285,129 @@ struct bstbase3
       < value_traits,HeaderHolder >::type                                                       header_holder_type;
 
    static const bool safemode_or_autounlink = is_safe_autounlink<value_traits::link_mode>::value;
+   typedef detail::bstree_node_base
+      < node_traits, AlgoType, header_holder_type, SizeType, ConstantTimeSize
+      , safemode_or_autounlink>                                                                node_base_t;
    static const bool stateful_value_traits = detail::is_stateful_value_traits<value_traits>::value;
    static const bool has_container_from_iterator =
         detail::is_same< header_holder_type, detail::default_header_holder< node_traits > >::value;
 
-   struct holder_t : public ValueTraits
+   //The (usually empty) value traits are the first base of a member so that the comparison
+   //functor (an empty base of bstbase2) and the value traits use no space, even with MSVC
+   //compilers without empty_bases support.
+   struct BOOST_INTRUSIVE_EMPTY_BASES holder_t
+      : public ValueTraits
+      , public node_base_t
    {
-      inline explicit holder_t(const ValueTraits &vtraits)
-         : ValueTraits(vtraits)
+      BOOST_INTRUSIVE_FORCEINLINE explicit holder_t(const ValueTraits &vtraits)
+         : ValueTraits(vtraits), node_base_t()
       {}
-      header_holder_type root;
+
+      BOOST_INTRUSIVE_FORCEINLINE explicit holder_t(BOOST_RV_REF(ValueTraits) vtraits)
+         : ValueTraits(::boost::move(vtraits)), node_base_t()
+      {}
    } holder;
 
    static bstbase3 &get_tree_base_from_end_iterator(const const_iterator &end_iterator)
    {
       BOOST_INTRUSIVE_STATIC_ASSERT(has_container_from_iterator);
-      node_ptr p = end_iterator.pointed_node();
-      header_holder_type* h = header_holder_type::get_holder(p);
-      holder_t *holder = get_parent_from_member<holder_t, header_holder_type>(h, &holder_t::root);
-      bstbase3 *base   = get_parent_from_member<bstbase3, holder_t> (holder, &bstbase3::holder);
-      return *base;
+      holder_t *h = static_cast<holder_t*>(&node_base_t::priv_base_from_end_node(end_iterator.pointed_node()));
+      return *get_parent_from_member<bstbase3, holder_t>(h, &bstbase3::holder);
    }
 
-   inline bstbase3(const ValueTraits &vtraits)
+   BOOST_INTRUSIVE_FORCEINLINE bstbase3(const ValueTraits &vtraits)
       : holder(vtraits)
-   {
-      node_algorithms::init_header(this->header_ptr());
-   }
+   {}
 
-   inline node_ptr header_ptr()
-   { return holder.root.get_node(); }
+   BOOST_INTRUSIVE_FORCEINLINE bstbase3(BOOST_RV_REF(ValueTraits) vtraits)
+      : holder(::boost::move(vtraits))
+   {}
 
-   inline const_node_ptr header_ptr() const
-   { return holder.root.get_node(); }
-
-   inline const value_traits &get_value_traits() const
+   BOOST_INTRUSIVE_FORCEINLINE const value_traits &get_value_traits() const
    {  return this->holder;  }
 
-   inline value_traits &get_value_traits()
+   BOOST_INTRUSIVE_FORCEINLINE value_traits &get_value_traits()
    {  return this->holder;  }
+
+   BOOST_INTRUSIVE_FORCEINLINE node_ptr header_ptr() BOOST_NOEXCEPT
+   { return this->holder.header_ptr(); }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_node_ptr header_ptr() const BOOST_NOEXCEPT
+   { return this->holder.header_ptr(); }
+
+   BOOST_INTRUSIVE_FORCEINLINE typename node_base_t::size_traits_ref sz_traits() BOOST_NOEXCEPT
+   {  return this->holder.sz_traits();  }
+
+   BOOST_INTRUSIVE_FORCEINLINE typename node_base_t::const_size_traits_ref sz_traits() const BOOST_NOEXCEPT
+   {  return this->holder.sz_traits();  }
+
+   BOOST_INTRUSIVE_FORCEINLINE bool empty() const BOOST_NOEXCEPT
+   {  return this->holder.empty();  }
+
+   BOOST_INTRUSIVE_FORCEINLINE SizeType size() const BOOST_NOEXCEPT
+   {  return this->holder.size();  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void clear() BOOST_NOEXCEPT
+   {  this->holder.clear();  }
+
+   BOOST_INTRUSIVE_FORCEINLINE void rebalance() BOOST_NOEXCEPT
+   {  this->holder.rebalance();  }
 
    typedef typename boost::intrusive::value_traits_pointers
       <ValueTraits>::const_value_traits_ptr const_value_traits_ptr;
 
-   inline const_value_traits_ptr priv_value_traits_ptr() const
+   BOOST_INTRUSIVE_FORCEINLINE const_value_traits_ptr priv_value_traits_ptr() const
    {  return pointer_traits<const_value_traits_ptr>::pointer_to(this->get_value_traits());  }
 
-   inline iterator begin() BOOST_NOEXCEPT
-   {  return iterator(node_algorithms::begin_node(this->header_ptr()), this->priv_value_traits_ptr());   }
+   BOOST_INTRUSIVE_FORCEINLINE iterator priv_to_it(node_ptr n)
+   {  return iterator(n, this->priv_value_traits_ptr());  }
 
-   inline const_iterator begin() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator priv_to_cit(node_ptr n) const
+   {  return const_iterator(n, this->priv_value_traits_ptr());  }
+
+   BOOST_INTRUSIVE_FORCEINLINE iterator begin() BOOST_NOEXCEPT
+   {  return this->priv_to_it(node_algorithms::begin_node(this->header_ptr()));   }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator begin() const BOOST_NOEXCEPT
    {  return cbegin();   }
 
-   inline const_iterator cbegin() const BOOST_NOEXCEPT
-   {  return const_iterator(node_algorithms::begin_node(this->header_ptr()), this->priv_value_traits_ptr());   }
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator cbegin() const BOOST_NOEXCEPT
+   {  return this->priv_to_cit(node_algorithms::begin_node(this->header_ptr()));   }
 
-   inline iterator end() BOOST_NOEXCEPT
-   {  return iterator(node_algorithms::end_node(this->header_ptr()), this->priv_value_traits_ptr());   }
+   BOOST_INTRUSIVE_FORCEINLINE iterator end() BOOST_NOEXCEPT
+   {  return this->priv_to_it(node_algorithms::end_node(this->header_ptr()));   }
 
-   inline const_iterator end() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator end() const BOOST_NOEXCEPT
    {  return cend();  }
 
-   inline const_iterator cend() const BOOST_NOEXCEPT
-   {  return const_iterator(node_algorithms::end_node(this->header_ptr()), this->priv_value_traits_ptr());   }
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator cend() const BOOST_NOEXCEPT
+   {  return this->priv_to_cit(node_algorithms::end_node(this->header_ptr()));   }
 
-   inline iterator root()
-   {  return iterator(node_algorithms::root_node(this->header_ptr()), this->priv_value_traits_ptr());   }
+   BOOST_INTRUSIVE_FORCEINLINE iterator root()
+   {  return this->priv_to_it(node_algorithms::root_node(this->header_ptr()));   }
 
-   inline const_iterator root() const
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator root() const
    {  return croot();   }
 
-   inline const_iterator croot() const
-   {  return const_iterator(node_algorithms::root_node(this->header_ptr()), this->priv_value_traits_ptr());   }
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator croot() const
+   {  return this->priv_to_cit(node_algorithms::root_node(this->header_ptr()));   }
 
-   inline reverse_iterator rbegin()
+   BOOST_INTRUSIVE_FORCEINLINE reverse_iterator rbegin()
    {  return reverse_iterator(end());  }
 
-   inline const_reverse_iterator rbegin() const
+   BOOST_INTRUSIVE_FORCEINLINE const_reverse_iterator rbegin() const
    {  return const_reverse_iterator(end());  }
 
-   inline const_reverse_iterator crbegin() const
+   BOOST_INTRUSIVE_FORCEINLINE const_reverse_iterator crbegin() const
    {  return const_reverse_iterator(end());  }
 
-   inline reverse_iterator rend()
+   BOOST_INTRUSIVE_FORCEINLINE reverse_iterator rend()
    {  return reverse_iterator(begin());   }
 
-   inline const_reverse_iterator rend() const
+   BOOST_INTRUSIVE_FORCEINLINE const_reverse_iterator rend() const
    {  return const_reverse_iterator(begin());   }
 
-   inline const_reverse_iterator crend() const
+   BOOST_INTRUSIVE_FORCEINLINE const_reverse_iterator crend() const
    {  return const_reverse_iterator(begin());   }
 
    void replace_node(iterator replace_this, reference with_this)
@@ -198,11 +419,8 @@ struct bstbase3
          node_algorithms::init(replace_this.pointed_node());
    }
 
-   inline void rebalance() BOOST_NOEXCEPT
-   {  node_algorithms::rebalance(this->header_ptr()); }
-
-   iterator rebalance_subtree(iterator r) BOOST_NOEXCEPT
-   {  return iterator(node_algorithms::rebalance_subtree(r.pointed_node()), this->priv_value_traits_ptr()); }
+   BOOST_INTRUSIVE_FORCEINLINE iterator rebalance_subtree(iterator r) BOOST_NOEXCEPT
+   {  return this->priv_to_it(node_algorithms::rebalance_subtree(r.pointed_node())); }
 
    static iterator s_iterator_to(reference value) BOOST_NOEXCEPT
    {
@@ -216,13 +434,13 @@ struct bstbase3
       return const_iterator (value_traits::to_node_ptr(*pointer_traits<pointer>::const_cast_from(pointer_traits<const_pointer>::pointer_to(value))), const_value_traits_ptr());
    }
 
-   iterator iterator_to(reference value) BOOST_NOEXCEPT
-   {  return iterator (this->get_value_traits().to_node_ptr(value), this->priv_value_traits_ptr()); }
+   BOOST_INTRUSIVE_FORCEINLINE iterator iterator_to(reference value) BOOST_NOEXCEPT
+   {  return this->priv_to_it(this->get_value_traits().to_node_ptr(value)); }
 
-   const_iterator iterator_to(const_reference value) const BOOST_NOEXCEPT
-   {  return const_iterator (this->get_value_traits().to_node_ptr(*pointer_traits<pointer>::const_cast_from(pointer_traits<const_pointer>::pointer_to(value))), this->priv_value_traits_ptr()); }
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator iterator_to(const_reference value) const BOOST_NOEXCEPT
+   {  return this->priv_to_cit(this->get_value_traits().to_node_ptr(*pointer_traits<pointer>::const_cast_from(pointer_traits<const_pointer>::pointer_to(value)))); }
 
-   inline static void init_node(reference value)
+   BOOST_INTRUSIVE_FORCEINLINE static void init_node(reference value)
    { node_algorithms::init(value_traits::to_node_ptr(value)); }
 
 };
@@ -266,8 +484,8 @@ struct bst_key_types
       <ValuePtr, key_compare, key_of_value>           value_compare;
 };
 
-template<class ValueTraits, class VoidOrKeyOfValue, class VoidOrKeyComp, algo_types AlgoType, typename HeaderHolder>
-struct bstbase2
+template<class ValueTraits, class VoidOrKeyOfValue, class VoidOrKeyComp, algo_types AlgoType, typename HeaderHolder, class SizeType, bool ConstantTimeSize>
+struct BOOST_INTRUSIVE_EMPTY_BASES bstbase2
    //Put the (possibly empty) functor in the first position to get EBO in MSVC
    //Use public inheritance to avoid MSVC bugs with closures
    : public detail::ebo_functor_holder
@@ -278,9 +496,9 @@ struct bstbase2
                
                >::value_compare
             >
-   , public bstbase3<ValueTraits, AlgoType, HeaderHolder>
+   , public bstbase3<ValueTraits, AlgoType, HeaderHolder, SizeType, ConstantTimeSize>
 {
-   typedef bstbase3<ValueTraits, AlgoType, HeaderHolder>             treeheader_t;
+   typedef bstbase3<ValueTraits, AlgoType, HeaderHolder, SizeType, ConstantTimeSize>   treeheader_t;
    typedef bst_key_types< typename ValueTraits::pointer
                         , VoidOrKeyOfValue
                         , VoidOrKeyComp>                             key_types;
@@ -296,14 +514,18 @@ struct bstbase2
    typedef typename treeheader_t::node_ptr                           node_ptr;
    typedef typename treeheader_t::const_node_ptr                     const_node_ptr;
 
-   bstbase2(const key_compare &comp, const ValueTraits &vtraits)
-      : detail::ebo_functor_holder<value_compare>(value_compare(comp)), treeheader_t(vtraits)
+   BOOST_INTRUSIVE_FORCEINLINE bstbase2(const key_compare &comp, const ValueTraits &vtraits)
+      : detail::ebo_functor_holder<value_compare>(comp), treeheader_t(vtraits)
    {}
 
-   const value_compare &get_comp() const
+   BOOST_INTRUSIVE_FORCEINLINE bstbase2(const key_compare &comp, BOOST_RV_REF(ValueTraits) vtraits)
+      : detail::ebo_functor_holder<value_compare>(comp), treeheader_t(::boost::move(vtraits))
+   {}
+
+   BOOST_INTRUSIVE_FORCEINLINE const value_compare &get_comp() const
    {  return this->get();  }
 
-   value_compare &get_comp()
+   BOOST_INTRUSIVE_FORCEINLINE value_compare &get_comp()
    {  return this->get();  }
 
    typedef BOOST_INTRUSIVE_IMPDEF(typename value_traits::pointer)                               pointer;
@@ -311,54 +533,69 @@ struct bstbase2
    typedef BOOST_INTRUSIVE_IMPDEF(typename pointer_traits<pointer>::reference)                  reference;
    typedef BOOST_INTRUSIVE_IMPDEF(typename pointer_traits<const_pointer>::reference)            const_reference;
    typedef BOOST_INTRUSIVE_IMPDEF(typename pointer_traits<const_pointer>::difference_type)      difference_type;
-   typedef typename node_algorithms::insert_commit_data insert_commit_data;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename node_algorithms::insert_commit_data)   insert_commit_data;
 
-   inline value_compare value_comp() const
+   BOOST_INTRUSIVE_FORCEINLINE value_compare value_comp() const
    {  return this->get_comp();   }
 
-   inline key_compare key_comp() const
+   BOOST_INTRUSIVE_FORCEINLINE key_compare key_comp() const
    {  return this->get_comp().key_comp();   }
 
+   //Overloads taking key_type call node algorithms directly instead of the
+   //overloads taking a comparison functor, to avoid instantiating both.
+
    //lower_bound
-   inline iterator lower_bound(const key_type &key)
-   {  return this->lower_bound(key, this->key_comp());   }
-
-   inline const_iterator lower_bound(const key_type &key) const
-   {  return this->lower_bound(key, this->key_comp());   }
-
-   template<class KeyType, class KeyTypeKeyCompare>
-   iterator lower_bound(const KeyType &key, KeyTypeKeyCompare comp)
+   BOOST_INTRUSIVE_FORCEINLINE iterator lower_bound(const key_type &key)
    {
-      return iterator(node_algorithms::lower_bound
-         (this->header_ptr(), key, this->key_node_comp(comp)), this->priv_value_traits_ptr());
+      return this->priv_to_it(node_algorithms::lower_bound
+         (this->header_ptr(), key, this->key_node_comp(this->key_comp())));
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator lower_bound(const key_type &key) const
+   {
+      return this->priv_to_cit(node_algorithms::lower_bound
+         (this->header_ptr(), key, this->key_node_comp(this->key_comp())));
    }
 
    template<class KeyType, class KeyTypeKeyCompare>
-   const_iterator lower_bound(const KeyType &key, KeyTypeKeyCompare comp) const
+   BOOST_INTRUSIVE_FORCEINLINE iterator lower_bound(const KeyType &key, KeyTypeKeyCompare comp)
    {
-      return const_iterator(node_algorithms::lower_bound
-         (this->header_ptr(), key, this->key_node_comp(comp)), this->priv_value_traits_ptr());
+      return this->priv_to_it(node_algorithms::lower_bound
+         (this->header_ptr(), key, this->key_node_comp(comp)));
+   }
+
+   template<class KeyType, class KeyTypeKeyCompare>
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator lower_bound(const KeyType &key, KeyTypeKeyCompare comp) const
+   {
+      return this->priv_to_cit(node_algorithms::lower_bound
+         (this->header_ptr(), key, this->key_node_comp(comp)));
    }
 
    //upper_bound
-   inline iterator upper_bound(const key_type &key)
-   {  return this->upper_bound(key, this->key_comp());   }
-
-   template<class KeyType, class KeyTypeKeyCompare>
-   iterator upper_bound(const KeyType &key, KeyTypeKeyCompare comp)
+   BOOST_INTRUSIVE_FORCEINLINE iterator upper_bound(const key_type &key)
    {
-      return iterator(node_algorithms::upper_bound
-         (this->header_ptr(), key, this->key_node_comp(comp)), this->priv_value_traits_ptr());
+      return this->priv_to_it(node_algorithms::upper_bound
+         (this->header_ptr(), key, this->key_node_comp(this->key_comp())));
    }
 
-   inline const_iterator upper_bound(const key_type &key) const
-   {  return this->upper_bound(key, this->key_comp());   }
+   template<class KeyType, class KeyTypeKeyCompare>
+   BOOST_INTRUSIVE_FORCEINLINE iterator upper_bound(const KeyType &key, KeyTypeKeyCompare comp)
+   {
+      return this->priv_to_it(node_algorithms::upper_bound
+         (this->header_ptr(), key, this->key_node_comp(comp)));
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator upper_bound(const key_type &key) const
+   {
+      return this->priv_to_cit(node_algorithms::upper_bound
+         (this->header_ptr(), key, this->key_node_comp(this->key_comp())));
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
-   const_iterator upper_bound(const KeyType &key, KeyTypeKeyCompare comp) const
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator upper_bound(const KeyType &key, KeyTypeKeyCompare comp) const
    {
-      return const_iterator(node_algorithms::upper_bound
-         (this->header_ptr(), key, this->key_node_comp(comp)), this->priv_value_traits_ptr());
+      return this->priv_to_cit(node_algorithms::upper_bound
+         (this->header_ptr(), key, this->key_node_comp(comp)));
    }
 
    template<class KeyTypeKeyCompare>
@@ -366,48 +603,60 @@ struct bstbase2
    {  typedef detail::key_nodeptr_comp<KeyTypeKeyCompare, value_traits, key_of_value> type;  };
 
    template<class KeyTypeKeyCompare>
-   inline typename key_node_comp_ret<KeyTypeKeyCompare>::type key_node_comp(KeyTypeKeyCompare comp) const
+   BOOST_INTRUSIVE_FORCEINLINE typename key_node_comp_ret<KeyTypeKeyCompare>::type key_node_comp(KeyTypeKeyCompare comp) const
    {
       return detail::key_nodeptr_comp<KeyTypeKeyCompare, value_traits, key_of_value>(comp, &this->get_value_traits());
    }
 
    //find
-   inline iterator find(const key_type &key)
-   {  return this->find(key, this->key_comp()); }
-
-   template<class KeyType, class KeyTypeKeyCompare>
-   iterator find(const KeyType &key, KeyTypeKeyCompare comp)
+   BOOST_INTRUSIVE_FORCEINLINE iterator find(const key_type &key)
    {
-      return iterator
-         (node_algorithms::find(this->header_ptr(), key, this->key_node_comp(comp)), this->priv_value_traits_ptr());
+      return this->priv_to_it(node_algorithms::find(this->header_ptr(), key, this->key_node_comp(this->key_comp())));
    }
 
-   inline const_iterator find(const key_type &key) const
-   {  return this->find(key, this->key_comp()); }
+   template<class KeyType, class KeyTypeKeyCompare>
+   BOOST_INTRUSIVE_FORCEINLINE iterator find(const KeyType &key, KeyTypeKeyCompare comp)
+   {
+      return this->priv_to_it(node_algorithms::find(this->header_ptr(), key, this->key_node_comp(comp)));
+   }
+
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator find(const key_type &key) const
+   {
+      return this->priv_to_cit(node_algorithms::find(this->header_ptr(), key, this->key_node_comp(this->key_comp())));
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
-   const_iterator find(const KeyType &key, KeyTypeKeyCompare comp) const
+   BOOST_INTRUSIVE_FORCEINLINE const_iterator find(const KeyType &key, KeyTypeKeyCompare comp) const
    {
-      return const_iterator
-         (node_algorithms::find(this->header_ptr(), key, this->key_node_comp(comp)), this->priv_value_traits_ptr());
+      return this->priv_to_cit(node_algorithms::find(this->header_ptr(), key, this->key_node_comp(comp)));
    }
 
    //equal_range
    inline std::pair<iterator,iterator> equal_range(const key_type &key)
-   {  return this->equal_range(key, this->key_comp());   }
+   {
+      std::pair<node_ptr, node_ptr> ret =
+         node_algorithms::equal_range(this->header_ptr(), key, this->key_node_comp(this->key_comp()));
+      return std::pair<iterator, iterator>( this->priv_to_it(ret.first)
+                                          , this->priv_to_it(ret.second));
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
    std::pair<iterator,iterator> equal_range(const KeyType &key, KeyTypeKeyCompare comp)
    {
       std::pair<node_ptr, node_ptr> ret = 
          node_algorithms::equal_range(this->header_ptr(), key, this->key_node_comp(comp));
-      return std::pair<iterator, iterator>( iterator(ret.first, this->priv_value_traits_ptr())
-                                          , iterator(ret.second, this->priv_value_traits_ptr()));
+      return std::pair<iterator, iterator>( this->priv_to_it(ret.first)
+                                          , this->priv_to_it(ret.second));
    }
 
    inline std::pair<const_iterator, const_iterator>
       equal_range(const key_type &key) const
-   {  return this->equal_range(key, this->key_comp());   }
+   {
+      std::pair<node_ptr, node_ptr> ret =
+         node_algorithms::equal_range(this->header_ptr(), key, this->key_node_comp(this->key_comp()));
+      return std::pair<const_iterator, const_iterator>( this->priv_to_cit(ret.first)
+                                                      , this->priv_to_cit(ret.second));
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
    std::pair<const_iterator, const_iterator>
@@ -415,26 +664,36 @@ struct bstbase2
    {
       std::pair<node_ptr, node_ptr> ret =
          node_algorithms::equal_range(this->header_ptr(), key, this->key_node_comp(comp));
-      return std::pair<const_iterator, const_iterator>( const_iterator(ret.first, this->priv_value_traits_ptr())
-                                                      , const_iterator(ret.second, this->priv_value_traits_ptr()));
+      return std::pair<const_iterator, const_iterator>( this->priv_to_cit(ret.first)
+                                                      , this->priv_to_cit(ret.second));
    }
 
    //lower_bound_range
    inline std::pair<iterator,iterator> lower_bound_range(const key_type &key)
-   {  return this->lower_bound_range(key, this->key_comp());   }
+   {
+      std::pair<node_ptr, node_ptr> ret =
+         node_algorithms::lower_bound_range(this->header_ptr(), key, this->key_node_comp(this->key_comp()));
+      return std::pair<iterator, iterator>( this->priv_to_it(ret.first)
+                                          , this->priv_to_it(ret.second));
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
    std::pair<iterator,iterator> lower_bound_range(const KeyType &key, KeyTypeKeyCompare comp)
    {
       std::pair<node_ptr, node_ptr> ret =
          node_algorithms::lower_bound_range(this->header_ptr(), key, this->key_node_comp(comp));
-      return std::pair<iterator, iterator>( iterator(ret.first, this->priv_value_traits_ptr())
-                                          , iterator(ret.second, this->priv_value_traits_ptr()));
+      return std::pair<iterator, iterator>( this->priv_to_it(ret.first)
+                                          , this->priv_to_it(ret.second));
    }
 
    inline std::pair<const_iterator, const_iterator>
       lower_bound_range(const key_type &key) const
-   {  return this->lower_bound_range(key, this->key_comp());   }
+   {
+      std::pair<node_ptr, node_ptr> ret =
+         node_algorithms::lower_bound_range(this->header_ptr(), key, this->key_node_comp(this->key_comp()));
+      return std::pair<const_iterator, const_iterator>( this->priv_to_cit(ret.first)
+                                                      , this->priv_to_cit(ret.second));
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
    std::pair<const_iterator, const_iterator>
@@ -442,14 +701,22 @@ struct bstbase2
    {
       std::pair<node_ptr, node_ptr> ret =
          node_algorithms::lower_bound_range(this->header_ptr(), key, this->key_node_comp(comp));
-      return std::pair<const_iterator, const_iterator>( const_iterator(ret.first, this->priv_value_traits_ptr())
-                                                      , const_iterator(ret.second, this->priv_value_traits_ptr()));
+      return std::pair<const_iterator, const_iterator>( this->priv_to_cit(ret.first)
+                                                      , this->priv_to_cit(ret.second));
    }
 
    //bounded_range
    inline std::pair<iterator,iterator> bounded_range
       (const key_type &lower_key, const key_type &upper_key, bool left_closed, bool right_closed)
-   {  return this->bounded_range(lower_key, upper_key, this->key_comp(), left_closed, right_closed);   }
+   {
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(!this->key_comp()(upper_key, lower_key));
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(right_closed || left_closed || this->key_comp()(lower_key, upper_key));
+      std::pair<node_ptr, node_ptr> ret =
+         node_algorithms::bounded_range
+            (this->header_ptr(), lower_key, upper_key, this->key_node_comp(this->key_comp()), left_closed, right_closed);
+      return std::pair<iterator, iterator>( this->priv_to_it(ret.first)
+                                          , this->priv_to_it(ret.second));
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
    std::pair<iterator,iterator> bounded_range
@@ -458,13 +725,21 @@ struct bstbase2
       std::pair<node_ptr, node_ptr> ret =
          node_algorithms::bounded_range
             (this->header_ptr(), lower_key, upper_key, this->key_node_comp(comp), left_closed, right_closed);
-      return std::pair<iterator, iterator>( iterator(ret.first, this->priv_value_traits_ptr())
-                                          , iterator(ret.second, this->priv_value_traits_ptr()));
+      return std::pair<iterator, iterator>( this->priv_to_it(ret.first)
+                                          , this->priv_to_it(ret.second));
    }
 
    inline std::pair<const_iterator,const_iterator> bounded_range
       (const key_type &lower_key, const key_type &upper_key, bool left_closed, bool right_closed) const
-   {  return this->bounded_range(lower_key, upper_key, this->key_comp(), left_closed, right_closed);   }
+   {
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(!this->key_comp()(upper_key, lower_key));
+      BOOST_INTRUSIVE_INVARIANT_ASSERT(right_closed || left_closed || this->key_comp()(lower_key, upper_key));
+      std::pair<node_ptr, node_ptr> ret =
+         node_algorithms::bounded_range
+            (this->header_ptr(), lower_key, upper_key, this->key_node_comp(this->key_comp()), left_closed, right_closed);
+      return std::pair<const_iterator, const_iterator>( this->priv_to_cit(ret.first)
+                                                      , this->priv_to_cit(ret.second));
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
    std::pair<const_iterator,const_iterator> bounded_range
@@ -473,18 +748,28 @@ struct bstbase2
       std::pair<node_ptr, node_ptr> ret =
          node_algorithms::bounded_range
             (this->header_ptr(), lower_key, upper_key, this->key_node_comp(comp), left_closed, right_closed);
-      return std::pair<const_iterator, const_iterator>( const_iterator(ret.first, this->priv_value_traits_ptr())
-                                                      , const_iterator(ret.second, this->priv_value_traits_ptr()));
+      return std::pair<const_iterator, const_iterator>( this->priv_to_cit(ret.first)
+                                                      , this->priv_to_cit(ret.second));
    }
 
    //insert_unique_check
    inline std::pair<iterator, bool> insert_unique_check
       (const key_type &key, insert_commit_data &commit_data)
-   {  return this->insert_unique_check(key, this->key_comp(), commit_data);   }
+   {
+      std::pair<node_ptr, bool> ret =
+         (node_algorithms::insert_unique_check
+            (this->header_ptr(), key, this->key_node_comp(this->key_comp()), commit_data));
+      return std::pair<iterator, bool>(this->priv_to_it(ret.first), ret.second);
+   }
 
    inline std::pair<iterator, bool> insert_unique_check
       (const_iterator hint, const key_type &key, insert_commit_data &commit_data)
-   {  return this->insert_unique_check(hint, key, this->key_comp(), commit_data);   }
+   {
+      std::pair<node_ptr, bool> ret =
+         (node_algorithms::insert_unique_check
+            (this->header_ptr(), hint.pointed_node(), key, this->key_node_comp(this->key_comp()), commit_data));
+      return std::pair<iterator, bool>(this->priv_to_it(ret.first), ret.second);
+   }
 
    template<class KeyType, class KeyTypeKeyCompare>
    BOOST_INTRUSIVE_DOC1ST(std::pair<iterator BOOST_INTRUSIVE_I bool>
@@ -497,7 +782,7 @@ struct bstbase2
       std::pair<node_ptr, bool> ret =
          (node_algorithms::insert_unique_check
             (this->header_ptr(), key, this->key_node_comp(comp), commit_data));
-      return std::pair<iterator, bool>(iterator(ret.first, this->priv_value_traits_ptr()), ret.second);
+      return std::pair<iterator, bool>(this->priv_to_it(ret.first), ret.second);
    }
 
    template<class KeyType, class KeyTypeKeyCompare>
@@ -507,101 +792,8 @@ struct bstbase2
       std::pair<node_ptr, bool> ret =
          (node_algorithms::insert_unique_check
             (this->header_ptr(), hint.pointed_node(), key, this->key_node_comp(comp), commit_data));
-      return std::pair<iterator, bool>(iterator(ret.first, this->priv_value_traits_ptr()), ret.second);
+      return std::pair<iterator, bool>(this->priv_to_it(ret.first), ret.second);
    }
-};
-
-//Due to MSVC's EBO implementation, to save space and maintain the ABI, we must put the non-empty size member
-//in the first position, but if size is not going to be stored then we'll use an specialization
-//that doesn't inherit from size_holder
-template<class ValueTraits, class VoidOrKeyOfValue, class VoidOrKeyComp, bool ConstantTimeSize, class SizeType, algo_types AlgoType, typename HeaderHolder>
-struct bstbase_hack
-   : public detail::size_holder<ConstantTimeSize, SizeType>
-   , public bstbase2 < ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, AlgoType, HeaderHolder>
-{
-   typedef bstbase2< ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, AlgoType, HeaderHolder> base_type;
-   typedef typename base_type::key_compare         key_compare;
-   typedef typename base_type::value_compare       value_compare;
-   typedef SizeType                                size_type;
-   typedef typename base_type::node_traits         node_traits;
-   typedef typename get_algo
-      <AlgoType, node_traits>::type                algo_type;
-
-   inline bstbase_hack(const key_compare & comp, const ValueTraits &vtraits)
-      : base_type(comp, vtraits)
-   {
-      this->sz_traits().set_size(size_type(0));
-   }
-
-   typedef detail::size_holder<ConstantTimeSize, SizeType>     size_traits;
-
-   inline size_traits &sz_traits()
-   {  return static_cast<size_traits &>(*this);  }
-
-   inline const size_traits &sz_traits() const
-   {  return static_cast<const size_traits &>(*this);  }
-};
-
-//Specialization for ConstantTimeSize == false
-template<class ValueTraits, class VoidOrKeyOfValue, class VoidOrKeyComp, class SizeType, algo_types AlgoType, typename HeaderHolder>
-struct bstbase_hack<ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, false, SizeType, AlgoType, HeaderHolder>
-   : public bstbase2 < ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, AlgoType, HeaderHolder>
-{
-   typedef bstbase2< ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, AlgoType, HeaderHolder> base_type;
-   typedef typename base_type::value_compare       value_compare;
-   typedef typename base_type::key_compare         key_compare;
-   inline bstbase_hack(const key_compare & comp, const ValueTraits &vtraits)
-      : base_type(comp, vtraits)
-   {}
-
-   typedef detail::size_holder<false, SizeType>     size_traits;
-
-   inline size_traits sz_traits() const
-   {  return size_traits();  }
-};
-
-//This class will
-template<class ValueTraits, class VoidOrKeyOfValue, class VoidOrKeyComp, bool ConstantTimeSize, class SizeType, algo_types AlgoType, typename HeaderHolder>
-struct bstbase
-   : public bstbase_hack< ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, ConstantTimeSize, SizeType, AlgoType, HeaderHolder>
-{
-   typedef bstbase_hack< ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, ConstantTimeSize, SizeType, AlgoType, HeaderHolder> base_type;
-   typedef ValueTraits                             value_traits;
-   typedef typename base_type::value_compare       value_compare;
-   typedef typename base_type::key_compare         key_compare;
-   typedef typename base_type::const_reference     const_reference;
-   typedef typename base_type::reference           reference;
-   typedef typename base_type::iterator            iterator;
-   typedef typename base_type::const_iterator      const_iterator;
-   typedef typename base_type::node_traits         node_traits;
-   typedef typename get_algo
-      <AlgoType, node_traits>::type                node_algorithms;
-   typedef SizeType                                size_type;
-
-   inline bstbase(const key_compare & comp, const ValueTraits &vtraits)
-      : base_type(comp, vtraits)
-   {}
-
-   //Detach all inserted nodes. This will add exception safety to bstree_impl
-   //constructors inserting elements.
-   ~bstbase()
-   #if defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
-      requires (ValueTraits::link_mode != normal_link)
-   #endif
-   {
-      BOOST_IF_CONSTEXPR(is_safe_autounlink<value_traits::link_mode>::value){
-         node_algorithms::clear_and_dispose
-            ( this->header_ptr()
-            , detail::node_disposer<detail::null_disposer, value_traits, AlgoType>
-               (detail::null_disposer(), &this->get_value_traits()));
-         node_algorithms::init(this->header_ptr());
-      }
-   }
-
-   #if !defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED) && defined(BOOST_INTRUSIVE_CONCEPTS_BASED_OVERLOADING)
-   //Default destructor for normal links (allows conditional triviality)
-   ~bstbase() requires (ValueTraits::link_mode == normal_link) = default;
-   #endif
 };
 
 
@@ -628,11 +820,13 @@ template<class T, class ...Options>
 template<class ValueTraits, class VoidOrKeyOfValue, class VoidOrKeyComp, class SizeType, bool ConstantTimeSize, algo_types AlgoType, typename HeaderHolder>
 #endif
 class bstree_impl
-   :  public bstbase<ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, ConstantTimeSize, SizeType, AlgoType, HeaderHolder>
+   /// @cond
+   :  public bstbase2<ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, AlgoType, HeaderHolder, SizeType, ConstantTimeSize>
+   /// @endcond
 {
    public:
    /// @cond
-   typedef bstbase<ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, ConstantTimeSize, SizeType, AlgoType, HeaderHolder> data_type;
+   typedef bstbase2<ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, AlgoType, HeaderHolder, SizeType, ConstantTimeSize> data_type;
    typedef tree_iterator<ValueTraits, false> iterator_type;
    typedef tree_iterator<ValueTraits, true>  const_iterator_type;
    /// @endcond
@@ -672,6 +866,9 @@ class bstree_impl
 
    static const bool safemode_or_autounlink = is_safe_autounlink<value_traits::link_mode>::value;
 
+   typedef detail::bstree_node_ops
+      < node_algorithms, detail::size_holder<ConstantTimeSize, SizeType>, safemode_or_autounlink> node_ops;
+
    //Constant-time size is incompatible with auto-unlink hooks!
    BOOST_INTRUSIVE_STATIC_ASSERT(!(constant_time_size && ((int)value_traits::link_mode == (int)auto_unlink)));
 
@@ -683,7 +880,7 @@ class bstree_impl
 
    public:
 
-   typedef typename node_algorithms::insert_commit_data insert_commit_data;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename node_algorithms::insert_commit_data)   insert_commit_data;
 
    //! <b>Effects</b>: Constructs an empty container.
    //!
@@ -692,7 +889,7 @@ class bstree_impl
    //! <b>Throws</b>: If value_traits::node_traits::node
    //!   constructor throws (this does not happen with predefined Boost.Intrusive hooks)
    //!   or the copy constructor of the key_compare object throws. Basic guarantee.
-   bstree_impl()
+   BOOST_INTRUSIVE_FORCEINLINE bstree_impl()
       :  data_type(key_compare(), value_traits())
    {}
 
@@ -703,7 +900,7 @@ class bstree_impl
    //! <b>Throws</b>: If value_traits::node_traits::node
    //!   constructor throws (this does not happen with predefined Boost.Intrusive hooks)
    //!   or the copy constructor of the key_compare object throws. Basic guarantee.
-   explicit bstree_impl( const key_compare &cmp, const value_traits &v_traits = value_traits())
+   BOOST_INTRUSIVE_FORCEINLINE explicit bstree_impl( const key_compare &cmp, const value_traits &v_traits = value_traits())
       :  data_type(cmp, v_traits)
    {}
 
@@ -733,24 +930,69 @@ class bstree_impl
    }
 
    //! <b>Effects</b>: Constructs a container moving resources from another container.
-   //!   Internal comparison object and value traits are move constructed and
-   //!   nodes belonging to x (except the node representing the "end") are linked to *this.
+   //!   The comparison object is copy constructed, so that x keeps a valid one, the
+   //!   value traits are move constructed (x keeps valid value traits, see the requirements
+   //!   of the value traits) and nodes belonging to x (except the node representing the "end")
+   //!   are linked to *this. x is left empty.
    //!
    //! <b>Complexity</b>: Constant.
    //!
-   //! <b>Throws</b>: If value_traits::node_traits::node's
-   //!   move constructor throws (this does not happen with predefined Boost.Intrusive hooks)
-   //!   or the move constructor of the comparison objet throws.
-   bstree_impl(BOOST_RV_REF(bstree_impl) x)
-      : data_type(::boost::move(x.get_comp()), ::boost::move(x.get_value_traits()))
+   //! <b>Throws</b>: If the copy constructor of the comparison object or the move
+   //!   constructor of the value traits throws.
+   BOOST_INTRUSIVE_FORCEINLINE bstree_impl(BOOST_RV_REF(bstree_impl) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_constructible<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<value_traits>::value)
+      : data_type(x.get_comp().key_comp(), ::boost::move(x.get_value_traits()))
    {
-      this->swap(x);
+      //Only the nodes and the size are exchanged
+      node_algorithms::swap_tree(this->header_ptr(), node_ptr(x.header_ptr()));
+      this->sz_traits().swap(x.sz_traits());
    }
 
-   //! <b>Effects</b>: Equivalent to swap
+   //! <b>Effects</b>: Unlinks the elements of *this (as clear()), copy assigns the
+   //!   comparison object of x, move assigns the value traits of x and links the nodes
+   //!   of x to *this. x is left empty and keeps its comparison object and valid value
+   //!   traits (see the requirements of the value traits). If &x == this, there are no effects.
    //!
-   inline bstree_impl& operator=(BOOST_RV_REF(bstree_impl) x)
-   {  this->swap(x); return *this;  }
+   //! <b>Complexity</b>: Linear to the elements of *this if it's a safe-mode or an
+   //!   auto-unlink value, constant otherwise.
+   //!
+   //! <b>Throws</b>: If the copy assignment of the comparison object or the move
+   //!   assignment of the value traits throws. Then *this is empty and x keeps its elements.
+   //!
+   //! <b>Note</b>: If BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS is defined, it is equivalent to swap(x)
+   //!   and it is not noexcept (the behavior before Boost 1.93).
+   BOOST_INTRUSIVE_FORCEINLINE bstree_impl& operator=(BOOST_RV_REF(bstree_impl) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value)
+   #endif
+   {
+      #if defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      this->swap(x);
+      #else
+      this->move_assign_unlink(x);
+      #endif
+      return *this;
+   }
+
+   /// @cond
+   //The move assignment when BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS is not defined.
+   //Boost.Container calls it, so that the macro does not change its containers.
+   BOOST_INTRUSIVE_FORCEINLINE void move_assign_unlink(bstree_impl &x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value)
+   {
+      if(BOOST_LIKELY(this != &x)){
+         this->clear();
+         this->get_comp() = x.get_comp();
+         this->get_value_traits() = ::boost::move(x.get_value_traits());
+         //*this is empty: x is left empty
+         node_algorithms::swap_tree(this->header_ptr(), node_ptr(x.header_ptr()));
+         this->sz_traits().swap(x.sz_traits());
+      }
+   }
+   /// @endcond
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
    //! <b>Effects</b>: Detaches all elements from this. The objects in the set
@@ -760,7 +1002,7 @@ class bstree_impl
    //! <b>Complexity</b>: Linear to elements contained in *this.
    //!
    //! <b>Throws</b>: Nothing.
-   ~bstree_impl()
+   BOOST_INTRUSIVE_FORCEINLINE ~bstree_impl()
    {}
 
    //! <b>Effects</b>: Returns an iterator pointing to the beginning of the container.
@@ -885,7 +1127,7 @@ class bstree_impl
    //!
    //! <b>Complexity</b>: Constant.
    BOOST_INTRUSIVE_NO_DANGLING
-   static bstree_impl& container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bstree_impl& container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {
       return static_cast<bstree_impl&>
                (data_type::get_tree_base_from_end_iterator(end_iterator));
@@ -900,7 +1142,7 @@ class bstree_impl
    //!
    //! <b>Complexity</b>: Constant.
    BOOST_INTRUSIVE_NO_DANGLING
-   static const bstree_impl & container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const bstree_impl & container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {
       return static_cast<bstree_impl&>
                (data_type::get_tree_base_from_end_iterator(end_iterator));
@@ -915,7 +1157,7 @@ class bstree_impl
    //!
    //! <b>Complexity</b>: Logarithmic.
    BOOST_INTRUSIVE_NO_DANGLING
-   static bstree_impl & container_from_iterator(iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bstree_impl & container_from_iterator(iterator it) BOOST_NOEXCEPT
    {  return container_from_end_iterator(it.end_iterator_from_it());   }
 
    //! <b>Precondition</b>: it must be a valid end const_iterator
@@ -927,7 +1169,7 @@ class bstree_impl
    //!
    //! <b>Complexity</b>: Logarithmic.
    BOOST_INTRUSIVE_NO_DANGLING
-   static const bstree_impl & container_from_iterator(const_iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const bstree_impl & container_from_iterator(const_iterator it) BOOST_NOEXCEPT
    {  return container_from_end_iterator(it.end_iterator_from_it());   }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
@@ -953,15 +1195,11 @@ class bstree_impl
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Throws</b>: Nothing.
-   bool empty() const BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(constant_time_size){
-         return !this->data_type::sz_traits().get_size();
-      }
-      else{
-         return algo_type::unique(this->header_ptr());
-      }
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   bool empty() const BOOST_NOEXCEPT;
+   #else
+   using data_type::empty;
+   #endif
 
    //! <b>Effects</b>: Returns the number of elements stored in the container.
    //!
@@ -969,26 +1207,30 @@ class bstree_impl
    //!   if constant-time size option is disabled. Constant time otherwise.
    //!
    //! <b>Throws</b>: Nothing.
-   size_type size() const BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(constant_time_size)
-         return this->sz_traits().get_size();
-      else{
-         return (size_type)node_algorithms::size(this->header_ptr());
-      }
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   size_type size() const BOOST_NOEXCEPT;
+   #else
+   using data_type::size;
+   #endif
 
    //! <b>Effects</b>: Swaps the contents of two containers.
+   //!   Swaps also the comparison functor and the value traits.
    //!
    //! <b>Complexity</b>: Constant.
    //!
    //! <b>Throws</b>: If the comparison functor's swap call throws.
+   //!
+   //! <b>Note</b>: Does not affect the validity of iterators and references.
+   //!   If value traits are stateful, iterators are invalidated.
    void swap(bstree_impl& other)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_swappable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_swappable<value_traits>::value)
    {
       //This can throw
       ::boost::adl_move_swap(this->get_comp(), other.get_comp());
       //These can't throw
       node_algorithms::swap_tree(this->header_ptr(), node_ptr(other.header_ptr()));
+      ::boost::adl_move_swap(this->get_value_traits(), other.get_value_traits());
       this->sz_traits().swap(other.sz_traits());
    }
 
@@ -999,6 +1241,7 @@ class bstree_impl
    //!   calling Disposer::operator()(pointer), clones all the
    //!   elements from src calling Cloner::operator()(const_reference )
    //!   and inserts them on *this. Copies the predicate from the source container.
+   //!   If &src == this, there are no effects.
    //!
    //!   If cloner throws, all cloned elements are unlinked and disposed
    //!   calling Disposer::operator()(pointer).
@@ -1009,7 +1252,10 @@ class bstree_impl
    template <class Cloner, class Disposer>
    void clone_from(const bstree_impl &src, Cloner cloner, Disposer disposer)
    {
+      if(BOOST_UNLIKELY(&src == this))
+         return;
       this->clear_and_dispose(disposer);
+      this->get_comp() = src.get_comp().key_comp();
       if(!src.empty()){
          detail::exception_disposer<bstree_impl, Disposer>
             rollback(*this, disposer);
@@ -1017,9 +1263,8 @@ class bstree_impl
             (src.header_ptr()
             ,this->header_ptr()
             ,detail::node_cloner <Cloner,    value_traits, AlgoType>(cloner,   &this->get_value_traits())
-            ,detail::node_disposer<Disposer, value_traits, AlgoType>(disposer, &this->get_value_traits()));
+            ,typename detail::get_node_disposer<Disposer, value_traits, AlgoType>::type(disposer, &this->get_value_traits()));
          this->sz_traits().set_size(src.sz_traits().get_size());
-         this->get_comp() = src.get_comp();
          rollback.release();
       }
    }
@@ -1031,6 +1276,7 @@ class bstree_impl
    //!   calling Disposer::operator()(pointer), clones all the
    //!   elements from src calling Cloner::operator()(reference)
    //!   and inserts them on *this. Copies the predicate from the source container.
+   //!   If &src == this, there are no effects.
    //!
    //!   If cloner throws, all cloned elements are unlinked and disposed
    //!   calling Disposer::operator()(pointer).
@@ -1044,7 +1290,10 @@ class bstree_impl
    template <class Cloner, class Disposer>
    void clone_from(BOOST_RV_REF(bstree_impl) src, Cloner cloner, Disposer disposer)
    {
+      if(BOOST_UNLIKELY(&src == this))
+         return;
       this->clear_and_dispose(disposer);
+      this->get_comp() = src.get_comp().key_comp();
       if(!src.empty()){
          detail::exception_disposer<bstree_impl, Disposer>
             rollback(*this, disposer);
@@ -1052,9 +1301,8 @@ class bstree_impl
             (src.header_ptr()
             ,this->header_ptr()
             ,detail::node_cloner <Cloner,    value_traits, AlgoType, false>(cloner,   &this->get_value_traits())
-            ,detail::node_disposer<Disposer, value_traits, AlgoType>(disposer, &this->get_value_traits()));
+            ,typename detail::get_node_disposer<Disposer, value_traits, AlgoType>::type(disposer, &this->get_value_traits()));
          this->sz_traits().set_size(src.sz_traits().get_size());
-         this->get_comp() = src.get_comp();
          rollback.release();
       }
    }
@@ -1074,8 +1322,8 @@ class bstree_impl
    {
       node_ptr to_insert(this->get_value_traits().to_node_ptr(value));
       BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || node_algorithms::unique(to_insert));
-      iterator ret(node_algorithms::insert_equal_upper_bound
-         (this->header_ptr(), to_insert, this->key_node_comp(this->key_comp())), this->priv_value_traits_ptr());
+      iterator ret = this->priv_to_it(node_algorithms::insert_equal_upper_bound
+         (this->header_ptr(), to_insert, this->key_node_comp(this->key_comp())));
       this->sz_traits().increment();
       return ret;
    }
@@ -1098,8 +1346,8 @@ class bstree_impl
    {
       node_ptr to_insert(this->get_value_traits().to_node_ptr(value));
       BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || node_algorithms::unique(to_insert));
-      iterator ret(node_algorithms::insert_equal
-         (this->header_ptr(), hint.pointed_node(), to_insert, this->key_node_comp(this->key_comp())), this->priv_value_traits_ptr());
+      iterator ret = this->priv_to_it(node_algorithms::insert_equal
+         (this->header_ptr(), hint.pointed_node(), to_insert, this->key_node_comp(this->key_comp())));
       this->sz_traits().increment();
       return ret;
    }
@@ -1146,7 +1394,7 @@ class bstree_impl
             (this->header_ptr(), key_of_value()(value), this->key_node_comp(this->key_comp()), commit_data));
       return std::pair<iterator, bool>
          ( ret.second ? this->insert_unique_commit(value, commit_data)
-                      : iterator(ret.first, this->priv_value_traits_ptr())
+                      : this->priv_to_it(ret.first)
          , ret.second);
    }
 
@@ -1171,7 +1419,7 @@ class bstree_impl
          (node_algorithms::insert_unique_check
             (this->header_ptr(), hint.pointed_node(), key_of_value()(value), this->key_node_comp(this->key_comp()), commit_data));
       return ret.second ? this->insert_unique_commit(value, commit_data)
-                        : iterator(ret.first, this->priv_value_traits_ptr());
+                        : this->priv_to_it(ret.first);
    }
 
    //! <b>Requires</b>: Dereferencing iterator must yield an lvalue
@@ -1328,22 +1576,26 @@ class bstree_impl
       node_ptr to_insert(this->get_value_traits().to_node_ptr(value));
       BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || node_algorithms::unique(to_insert));
 
-      #if !(defined(BOOST_DISABLE_ASSERTS) || ( defined(BOOST_ENABLE_ASSERT_DEBUG_HANDLER) && defined(NDEBUG) ))
-      //Test insertion position is correct
-      iterator p(commit_data.node, this->priv_value_traits_ptr());
-      if(!commit_data.link_left){
-         ++p;
+      #if !defined(BOOST_ASSERT_IS_VOID)
+      //Check if the insertion point is correct
+      //The comparison could throw and this function is noexcept
+      BOOST_INTRUSIVE_TRY{
+         iterator p = this->priv_to_it(commit_data.node);
+         if(!commit_data.link_left){
+            ++p;
+         }
+         BOOST_ASSERT(( p == this->end()   || !this->get_comp()(*p, value)   ));
+         BOOST_ASSERT(( p == this->begin() || !this->get_comp()(value, *--p) ));
       }
-      //Check if the insertion point is correct to detect wrong
-      //uses insert_unique_check
-      BOOST_ASSERT(( p == this->end()   || !this->get_comp()(*p, value)   ));
-      BOOST_ASSERT(( p == this->begin() || !this->get_comp()(value, *--p) ));
+      BOOST_INTRUSIVE_CATCH(...){
+      }
+      BOOST_INTRUSIVE_CATCH_END
       #endif
 
       node_algorithms::insert_unique_commit
                (this->header_ptr(), to_insert, commit_data);
       this->sz_traits().increment();
-      return iterator(to_insert, this->priv_value_traits_ptr());
+      return this->priv_to_it(to_insert);
    }
 
    //! <b>Requires</b>: value must be an lvalue, "pos" must be
@@ -1365,8 +1617,8 @@ class bstree_impl
       node_ptr to_insert(this->get_value_traits().to_node_ptr(value));
       BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || node_algorithms::unique(to_insert));
       this->sz_traits().increment();
-      return iterator(node_algorithms::insert_before
-         (this->header_ptr(), pos.pointed_node(), to_insert), this->priv_value_traits_ptr());
+      return this->priv_to_it(node_algorithms::insert_before
+         (this->header_ptr(), pos.pointed_node(), to_insert));
    }
 
    //! <b>Requires</b>: value must be an lvalue, and it must be no less
@@ -1425,12 +1677,7 @@ class bstree_impl
    {
       const_iterator ret(i);
       ++ret;
-      node_ptr to_erase(i.pointed_node());
-      BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || !node_algorithms::unique(to_erase));
-      node_algorithms::erase(this->header_ptr(), to_erase);
-      this->sz_traits().decrement();
-      BOOST_IF_CONSTEXPR(safemode_or_autounlink)
-         node_algorithms::init(to_erase);
+      node_ops::erase(this->header_ptr(), i.pointed_node(), this->sz_traits());
       return ret.unconst();
    }
 
@@ -1443,7 +1690,7 @@ class bstree_impl
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references)
    //!    to the erased elements. No destructors are called.
-   iterator erase(const_iterator b, const_iterator e) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase(const_iterator b, const_iterator e) BOOST_NOEXCEPT
    {  size_type n;   return this->private_erase(b, e, n);   }
 
    //! <b>Effects</b>: Erases all the elements with the given value.
@@ -1452,12 +1699,17 @@ class bstree_impl
    //!
    //! <b>Complexity</b>: O(log(size() + N).
    //!
-   //! <b>Throws</b>: Nothing.
+   //! <b>Throws</b>: If the internal key_compare throws. Strong guarantee.
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references)
    //!    to the erased elements. No destructors are called.
-   size_type erase(const key_type &key) BOOST_NOEXCEPT
-   {  return this->erase(key, this->key_comp());   }
+   size_type erase(const key_type &key)
+   {
+      std::pair<iterator,iterator> p = this->equal_range(key);
+      size_type n;
+      this->private_erase(p.first, p.second, n);
+      return n;
+   }
 
    //! <b>Requires</b>: key is a value such that `*this` is partitioned with respect to
    //!   comp(nk, key) and !comp(key, nk), with comp(nk, key) implying !comp(key, nk),
@@ -1540,7 +1792,7 @@ class bstree_impl
    //! <b>Note</b>: Invalidates the iterators
    //!    to the erased elements.
    template<class Disposer>
-   iterator erase_and_dispose(const_iterator b, const_iterator e, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase_and_dispose(const_iterator b, const_iterator e, Disposer disposer) BOOST_NOEXCEPT
    {  size_type n;   return this->private_erase(b, e, n, disposer);   }
 
    //! <b>Requires</b>: key is a value such that `*this` is partitioned with respect to
@@ -1581,16 +1833,11 @@ class bstree_impl
    //!
    //! <b>Note</b>: Invalidates the iterators (but not the references)
    //!    to the erased elements. No destructors are called.
-   void clear() BOOST_NOEXCEPT
-   {
-      BOOST_IF_CONSTEXPR(safemode_or_autounlink){
-         this->clear_and_dispose(detail::null_disposer());
-      }
-      else{
-         node_algorithms::init_header(this->header_ptr());
-         this->sz_traits().set_size(0);
-      }
-   }
+   #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
+   void clear() BOOST_NOEXCEPT;
+   #else
+   using data_type::clear;
+   #endif
 
    //! <b>Effects</b>: Erases all of the elements calling disposer(p) for
    //!   each node to be erased.
@@ -1605,7 +1852,7 @@ class bstree_impl
    void clear_and_dispose(Disposer disposer) BOOST_NOEXCEPT
    {
       node_algorithms::clear_and_dispose(this->header_ptr()
-         , detail::node_disposer<Disposer, value_traits, AlgoType>(disposer, &this->get_value_traits()));
+         , typename detail::get_node_disposer<Disposer, value_traits, AlgoType>::type(disposer, &this->get_value_traits()));
       node_algorithms::init_header(this->header_ptr());
       this->sz_traits().set_size(0);
    }
@@ -1616,8 +1863,8 @@ class bstree_impl
    //!   to number of objects with the given value.
    //!
    //! <b>Throws</b>: If `key_compare` throws.
-   size_type count(const key_type &key) const
-   {  return size_type(this->count(key, this->key_comp()));   }
+   BOOST_INTRUSIVE_FORCEINLINE size_type count(const key_type &key) const
+   {  return size_type(node_algorithms::count(this->header_ptr(), key, this->key_node_comp(this->key_comp())));   }
 
    //! <b>Requires</b>: key is a value such that `*this` is partitioned with respect to
    //!   comp(nk, key) and !comp(key, nk), with comp(nk, key) implying !comp(key, nk),
@@ -1630,29 +1877,19 @@ class bstree_impl
    //!
    //! <b>Throws</b>: If `comp` throws.
    template<class KeyType, class KeyTypeKeyCompare>
-   size_type count(const KeyType &key, KeyTypeKeyCompare comp) const
-   {
-      std::pair<const_iterator, const_iterator> ret = this->equal_range(key, comp);
-      size_type n = 0;
-      for(; ret.first != ret.second; ++ret.first){ ++n; }
-      return n;
-   }
+   BOOST_INTRUSIVE_FORCEINLINE size_type count(const KeyType &key, KeyTypeKeyCompare comp) const
+   {  return size_type(node_algorithms::count(this->header_ptr(), key, this->key_node_comp(comp)));   }
 
    #if !defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
 
    //Add non-const overloads to theoretically const members
    //as some algorithms have different behavior when non-const versions are used (like splay trees).
-   size_type count(const key_type &key)
-   {  return size_type(this->count(key, this->key_comp()));   }
+   BOOST_INTRUSIVE_FORCEINLINE size_type count(const key_type &key)
+   {  return size_type(node_algorithms::count(this->header_ptr(), key, this->key_node_comp(this->key_comp())));   }
 
    template<class KeyType, class KeyTypeKeyCompare>
-   size_type count(const KeyType &key, KeyTypeKeyCompare comp)
-   {
-      std::pair<const_iterator, const_iterator> ret = this->equal_range(key, comp);
-      size_type n = 0;
-      for(; ret.first != ret.second; ++ret.first){ ++n; }
-      return n;
-   }
+   BOOST_INTRUSIVE_FORCEINLINE size_type count(const KeyType &key, KeyTypeKeyCompare comp)
+   {  return size_type(node_algorithms::count(this->header_ptr(), key, this->key_node_comp(comp)));   }
 
    #else //defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
 
@@ -1773,7 +2010,7 @@ class bstree_impl
    //!
    //!   If `lower_key` is equivalent to `upper_key`
    //!   [!key_comp()(upper_key, lower_key) && !key_comp()(lower_key, upper_key)] then
-   //!   ('left_closed' || 'right_closed') must be false.
+   //!   ('left_closed' || 'right_closed') must be true.
    //!
    //! <b>Effects</b>: Returns an a pair with the following criteria:
    //!
@@ -1804,7 +2041,7 @@ class bstree_impl
    //!
    //!   If `lower_key` is equivalent to `upper_key`
    //!   [!comp(upper_key, lower_key) && !comp(lower_key, upper_key)] then
-   //!   ('left_closed' || 'right_closed') must be false.
+   //!   ('left_closed' || 'right_closed') must be true.
    //!
    //! <b>Effects</b>: Returns an a pair with the following criteria:
    //!
@@ -1913,7 +2150,7 @@ class bstree_impl
       node_ptr to_be_disposed(node_algorithms::unlink_leftmost_without_rebalance
                            (this->header_ptr()));
       if(!to_be_disposed)
-         return 0;
+         return pointer();
       this->sz_traits().decrement();
       BOOST_IF_CONSTEXPR(safemode_or_autounlink)//If this is commented does not work with normal_link
          node_algorithms::init(to_be_disposed);
@@ -1993,27 +2230,23 @@ class bstree_impl
    //!
    //! <b>Throws</b>: Nothing unless the comparison object throws.
    //!
-   //! <b>Complexity</b>: N log(a.size() + N) (N has the value source.size())
+   //! <b>Complexity</b>: N log(a.size() + N) (N has the value source.size()).
+   //!   If the comparison objects of both containers have the same type and that type is
+   //!   an empty class (except in splay trees and treaps), the position of each element is
+   //!   searched starting from the position of the previous element. Then the number of
+   //!   comparisons is lower: when N and a.size() are similar, it is a small constant number
+   //!   per element.
    #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
-   template<class T, class ...Options2> void merge_unique(bstree<T, Options2...> &);
+   template<class T, class ...Options2> void merge_unique(bstree<T, Options2...> &)
    #else
    template<class Compare2>
    void merge_unique(bstree_impl
       <ValueTraits, VoidOrKeyOfValue, Compare2, SizeType, ConstantTimeSize, AlgoType, HeaderHolder> &source)
    #endif
    {
-      node_ptr it   (node_algorithms::begin_node(source.header_ptr()))
-             , itend(node_algorithms::end_node  (source.header_ptr()));
-
-      while(it != itend){
-         node_ptr const p(it);
-         BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || !node_algorithms::unique(p));
-         it = node_algorithms::next_node(it);
-         if( node_algorithms::transfer_unique(this->header_ptr(), this->key_node_comp(this->key_comp()), source.header_ptr(), p) ){
-            source.sz_traits().decrement();
-            this->sz_traits().increment();
-         }
-      }
+      if(BOOST_UNLIKELY(static_cast<const void*>(&source) == static_cast<const void*>(this)))
+         return;
+      bstree_impl::priv_merge_unique_distinct(*this, source, detail::bool_<merge_in_order<Compare2>::value>());
    }
 
    //! <b>Requires</b>: "source" container's Options can only can differ in the comparison
@@ -2029,26 +2262,23 @@ class bstree_impl
    //!
    //! <b>Throws</b>: Nothing unless the comparison object throws.
    //!
-   //! <b>Complexity</b>: N log(a.size() + N) (N has the value source.size())
+   //! <b>Complexity</b>: N log(a.size() + N) (N has the value source.size()).
+   //!   If the comparison objects of both containers have the same type and that type is
+   //!   an empty class (except in splay trees and treaps), the position of each element is
+   //!   searched starting from the position of the previous element. Then the number of
+   //!   comparisons is lower: when N and a.size() are similar, it is a small constant number
+   //!   per element.
    #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
-   template<class T, class ...Options2> void merge_equal(bstree<T, Options2...> &);
+   template<class T, class ...Options2> void merge_equal(bstree<T, Options2...> &)
    #else
    template<class Compare2>
    void merge_equal(bstree_impl
       <ValueTraits, VoidOrKeyOfValue, Compare2, SizeType, ConstantTimeSize, AlgoType, HeaderHolder> &source)
    #endif
    {
-      node_ptr it   (node_algorithms::begin_node(source.header_ptr()))
-             , itend(node_algorithms::end_node  (source.header_ptr()));
-
-      while(it != itend){
-         node_ptr const p(it);
-         BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || !node_algorithms::unique(p));
-         it = node_algorithms::next_node(it);
-         node_algorithms::transfer_equal(this->header_ptr(), this->key_node_comp(this->key_comp()), source.header_ptr(), p);
-         source.sz_traits().decrement();
-         this->sz_traits().increment();
-      }
+      if(BOOST_UNLIKELY(static_cast<const void*>(&source) == static_cast<const void*>(this)))
+         return;
+      bstree_impl::priv_merge_equal_distinct(*this, source, detail::bool_<merge_in_order<Compare2>::value>());
    }
 
    //! <b>Effects</b>: Asserts the integrity of the container with additional checks provided by the user.
@@ -2074,7 +2304,7 @@ class bstree_impl
    //!
    //! <b>Note</b>: The method has no effect when asserts are turned off (e.g., with NDEBUG).
    //!   Experimental function, interface might change in future versions.
-   void check() const
+   BOOST_INTRUSIVE_FORCEINLINE void check() const
    {
       check(detail::empty_node_checker<ValueTraits>());
    }
@@ -2088,39 +2318,150 @@ class bstree_impl
       return boost::intrusive::algo_equal(x.cbegin(), x.cend(), y.cbegin(), y.cend());
    }
 
-   friend bool operator!=(const bstree_impl &x, const bstree_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator!=(const bstree_impl &x, const bstree_impl &y)
    {  return !(x == y); }
 
-   friend bool operator<(const bstree_impl &x, const bstree_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator<(const bstree_impl &x, const bstree_impl &y)
    {  return ::boost::intrusive::algo_lexicographical_compare(x.begin(), x.end(), y.begin(), y.end());  }
 
-   friend bool operator>(const bstree_impl &x, const bstree_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator>(const bstree_impl &x, const bstree_impl &y)
    {  return y < x;  }
 
-   friend bool operator<=(const bstree_impl &x, const bstree_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator<=(const bstree_impl &x, const bstree_impl &y)
    {  return !(x > y);  }
 
-   friend bool operator>=(const bstree_impl &x, const bstree_impl &y)
+   BOOST_INTRUSIVE_FORCEINLINE friend bool operator>=(const bstree_impl &x, const bstree_impl &y)
    {  return !(x < y);  }
 
-   friend void swap(bstree_impl &x, bstree_impl &y)
+   //! @copydoc ::boost::intrusive::bstree::swap
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(bstree_impl &x, bstree_impl &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
    {  x.swap(y);  }
 
    /// @cond
+   protected:
+   //For containers with unique keys: erases the only element equivalent to key, if any.
+   //Avoids searching both bounds of the equal range. It uses the find and erase_and_dispose
+   //members of the container "c" (e.g. sgtree and treap define their own erase functions).
+   template<class Container, class Disposer>
+   static size_type priv_erase_unique(Container &c, const key_type &key, Disposer disposer)
+   {
+      typename Container::const_iterator const i = c.find(key);
+      if(i == c.cend())
+         return 0;
+      c.erase_and_dispose(i, disposer);
+      return 1;
+   }
+
+   //Two trees with the same comparison type order the elements in the same way if the
+   //comparison type has no state (an empty class). Then merge can visit the source in order
+   //and search the position of each element from the position of the previous element.
+   //Splay trees already take advantage of the in order access of the general algorithm.
+   template<class Compare2>
+   struct merge_in_order
+   {
+      static const bool value =
+         detail::is_same<typename get_compare<Compare2, key_type>::type, key_compare>::value &&
+         detail::is_empty<key_compare>::value && AlgoType != SplayTreeAlgorithms;
+   };
+
+   //Implementations of merge_unique and merge_equal for two different containers.
+   //Dst and Src are different types because the comparison objects can be different.
+   //"dst" is *this, with the derived type, so that the erase and insert functions of
+   //the derived type are used. They must not throw.
+
+   //Both trees have the same order: the source is visited in order and the position
+   //of each element is searched from the position of the previous element.
+   template<class Dst, class Src>
+   static void priv_merge_unique_distinct(Dst &dst, Src &src, detail::true_)
+   {
+      bstree_impl &d = dst;
+      node_ptr const header(d.header_ptr());
+      typename data_type::template key_node_comp_ret<key_compare>::type comp(d.key_node_comp(d.key_comp()));
+      //pos: lower bound of the last searched node, or the last transferred node.
+      //All nodes before pos are less than the next source node.
+      node_ptr pos(node_algorithms::begin_node(header));
+      typename Src::iterator it(src.begin()), itend(src.end());
+      while(it != itend){
+         node_ptr const p(it.pointed_node());
+         pos = node_algorithms::lower_bound_from(header, pos, p, comp);
+         //Transfer p if pos is not equivalent to p
+         if(pos == header || comp(p, pos)){
+            reference value = *it;
+            it = src.erase(it);
+            dst.insert_before(d.priv_to_cit(pos), value);
+            pos = p;
+         }
+         else{
+            ++it;
+         }
+      }
+   }
+
+   //The trees can have a different order: a full search for each element.
+   template<class Dst, class Src>
+   static void priv_merge_unique_distinct(Dst &dst, Src &src, detail::false_)
+   {
+      typename Src::iterator it(src.begin()), itend(src.end());
+      while(it != itend){
+         typename Dst::insert_commit_data commit_data;
+         if(dst.insert_unique_check(key_of_value()(*it), commit_data).second){
+            reference value = *it;
+            it = src.erase(it);
+            dst.insert_unique_commit(value, commit_data);
+         }
+         else{
+            ++it;
+         }
+      }
+   }
+
+   //Both trees have the same order: the source is visited in order and the position
+   //of each element is searched from the position of the previous element.
+   template<class Dst, class Src>
+   static void priv_merge_equal_distinct(Dst &dst, Src &src, detail::true_)
+   {
+      bstree_impl &d = dst;
+      node_ptr const header(d.header_ptr());
+      typename data_type::template key_node_comp_ret<key_compare>::type comp(d.key_node_comp(d.key_comp()));
+      //pos: upper bound of the last transferred node
+      node_ptr pos(node_algorithms::begin_node(header));
+      typename Src::iterator it(src.begin()), itend(src.end());
+      while(it != itend){
+         pos = node_algorithms::upper_bound_from(header, pos, it.pointed_node(), comp);
+         reference value = *it;
+         it = src.erase(it);
+         dst.insert_before(d.priv_to_cit(pos), value);
+      }
+   }
+
+   //The trees can have a different order: a full search for each element.
+   template<class Dst, class Src>
+   static void priv_merge_equal_distinct(Dst &dst, Src &src, detail::false_)
+   {
+      typename Src::iterator it(src.begin()), itend(src.end());
+      while(it != itend){
+         //const version: splay trees do not splay, as insert_before splays the inserted node
+         const_iterator const pos(static_cast<const Dst&>(dst).upper_bound(key_of_value()(*it)));
+         reference value = *it;
+         it = src.erase(it);
+         dst.insert_before(pos, value);
+      }
+   }
+
    private:
    template<class Disposer>
    iterator private_erase(const_iterator b, const_iterator e, size_type &n, Disposer disposer)
    {
       for(n = 0; b != e; ++n)
-        this->erase_and_dispose(b++, disposer);
+        b = this->erase_and_dispose(b, disposer);
       return b.unconst();
    }
 
    iterator private_erase(const_iterator b, const_iterator e, size_type &n)
    {
-      for(n = 0; b != e; ++n)
-        this->erase(b++);
-      return b.unconst();
+      n = node_ops::erase(this->header_ptr(), b.pointed_node(), e.pointed_node(), this->sz_traits());
+      return e.unconst();
    }
    /// @endcond
 };
@@ -2198,11 +2539,11 @@ class bstree
    //Assert if passed value traits are compatible with the type
    BOOST_INTRUSIVE_STATIC_ASSERT((detail::is_same<typename value_traits::value_type, T>::value));
 
-   inline bstree()
+   BOOST_INTRUSIVE_FORCEINLINE bstree()
       :  Base()
    {}
 
-   inline explicit bstree( const key_compare &cmp, const value_traits &v_traits = value_traits())
+   BOOST_INTRUSIVE_FORCEINLINE explicit bstree( const key_compare &cmp, const value_traits &v_traits = value_traits())
       :  Base(cmp, v_traits)
    {}
 
@@ -2213,35 +2554,45 @@ class bstree
       :  Base(unique, b, e, cmp, v_traits)
    {}
 
-   inline bstree(BOOST_RV_REF(bstree) x)
+   BOOST_INTRUSIVE_FORCEINLINE bstree(BOOST_RV_REF(bstree) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline bstree& operator=(BOOST_RV_REF(bstree) x)
+   BOOST_INTRUSIVE_FORCEINLINE bstree& operator=(BOOST_RV_REF(bstree) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<bstree &>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(bstree &x, bstree &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const bstree &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const bstree &src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(bstree) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(bstree) src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static bstree &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bstree &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<bstree &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const bstree &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const bstree &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<const bstree &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static bstree &container_from_iterator(iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bstree &container_from_iterator(iterator it) BOOST_NOEXCEPT
    {  return static_cast<bstree &>(Base::container_from_iterator(it));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const bstree &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const bstree &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
    {  return static_cast<const bstree &>(Base::container_from_iterator(it));   }
 };
 

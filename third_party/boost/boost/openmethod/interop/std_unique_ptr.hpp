@@ -1,4 +1,4 @@
-// Copyright (c) 2018-2025 Jean-Louis Leroy
+// Copyright (c) 2017-2026 Jean-Louis Leroy
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -9,13 +9,20 @@
 #include <boost/openmethod/core.hpp>
 
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 namespace boost::openmethod {
 
 //! Specialize virtual_traits for std::unique_ptr by value.
 //!
+//! @par Example
+//! include:smart_pointers.cpp#classes;unique_by_value
+//!
 //! @tparam Class A class type, possibly cv-qualified.
 //! @tparam Registry A @ref registry.
+//!
+//! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
 template<class Class, class Registry>
 struct virtual_traits<std::unique_ptr<Class>, Registry> {
     //! `Class`, stripped from cv-qualifiers.
@@ -45,11 +52,13 @@ struct virtual_traits<std::unique_ptr<Class>, Registry> {
                 typename Derived::element_type&>(*ptr);
             // coverity[alloc_fn]
             ptr.release();
+
             return Derived(p);
         } else {
             auto p = &static_cast<typename Derived::element_type&>(*ptr);
             // coverity[alloc_fn]
             ptr.release();
+
             return Derived(p);
         }
     }
@@ -62,7 +71,12 @@ struct virtual_traits<std::unique_ptr<Class>, Registry> {
 };
 
 //! Alias for a `virtual_ptr<std::unique_ptr<T>>`.
-template<class Class, class Registry = BOOST_OPENMETHOD_DEFAULT_REGISTRY>
+//!
+//! @par Example
+//! include:smart_pointers.cpp#unique_virtual_ptr_alias
+//!
+//! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
+template<class Class, class Registry = registry_affinity<Class>>
 using unique_virtual_ptr = virtual_ptr<std::unique_ptr<Class>, Registry>;
 
 //! Create a new object and return a `unique_virtual_ptr` to it.
@@ -79,9 +93,12 @@ using unique_virtual_ptr = virtual_ptr<std::unique_ptr<Class>, Registry>;
 //! @param args Arguments to pass to the constructor of `Class`.
 //! @return A `unique_virtual_ptr<Class, Registry>` pointing to a newly
 //! created object of type `Class`.
-template<
-    class Class, class Registry = BOOST_OPENMETHOD_DEFAULT_REGISTRY,
-    typename... T>
+//!
+//! @par Example
+//! include:smart_pointers.cpp#make_unique_virtual
+//!
+//! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
+template<class Class, class Registry = registry_affinity<Class>, typename... T>
 inline auto make_unique_virtual(T&&... args) {
     return final_virtual_ptr<Registry>(
         std::make_unique<Class>(std::forward<T>(args)...));

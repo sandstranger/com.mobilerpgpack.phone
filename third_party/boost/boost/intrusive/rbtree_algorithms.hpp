@@ -50,7 +50,7 @@ struct rbtree_node_cloner
    typedef typename NodeTraits::node_ptr  node_ptr;
    typedef detail::ebo_functor_holder<F>  base_t;
 
-   explicit rbtree_node_cloner(F f)
+   BOOST_INTRUSIVE_FORCEINLINE explicit rbtree_node_cloner(F f)
       :  base_t(f)
    {}
 
@@ -77,11 +77,11 @@ struct rbtree_node_checker
    struct return_type
          : public base_checker_t::return_type
    {
-      return_type() : black_count_(0) {}
+      BOOST_INTRUSIVE_FORCEINLINE return_type() : black_count_(0) {}
       std::size_t black_count_;
    };
 
-   rbtree_node_checker(const NodePtrCompare& comp, ExtraChecker extra_checker)
+   BOOST_INTRUSIVE_FORCEINLINE rbtree_node_checker(const NodePtrCompare& comp, ExtraChecker extra_checker)
       : base_checker_t(comp, extra_checker)
    {}
 
@@ -179,6 +179,12 @@ class rbtree_algorithms
    private:
 
    typedef bstree_algorithms<NodeTraits>  bstree_algo;
+   typedef typename bstree_algo::const_node_ptr_cparam  const_node_ptr_cparam;
+   typedef typename bstree_algo::node_ptr_cparam        node_ptr_cparam;
+
+   //Not supported: they build a new shape for the tree without restoring the colors
+   using bstree_algo::rebalance;
+   using bstree_algo::rebalance_subtree;
 
    /// @endcond
 
@@ -186,7 +192,7 @@ class rbtree_algorithms
 
    //! This type is the information that will be
    //! filled by insert_unique_check
-   typedef typename bstree_algo::insert_commit_data insert_commit_data;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename bstree_algo::insert_commit_data)   insert_commit_data;
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
@@ -244,11 +250,8 @@ class rbtree_algorithms
    //! @copydoc ::boost::intrusive::bstree_algorithms::unlink(node_ptr)
    static void unlink(node_ptr n) BOOST_NOEXCEPT
    {
-      node_ptr x = NodeTraits::get_parent(n);
-      if(x){
-         while(!is_header(x))
-            x = NodeTraits::get_parent(x);
-         erase(x, n);
+      if(NodeTraits::get_parent(n)){
+         erase(bstree_algo::get_header(n), n);
       }
    }
 
@@ -262,10 +265,10 @@ class rbtree_algorithms
    //! @copydoc ::boost::intrusive::bstree_algorithms::size(const_node_ptr)
    static std::size_t size(const_node_ptr header) BOOST_NOEXCEPT;
 
-   //! @copydoc ::boost::intrusive::bstree_algorithms::next_node(const_node_ptr)
+   //! @copydoc ::boost::intrusive::bstree_algorithms::next_node(node_ptr)
    static node_ptr next_node(node_ptr n) BOOST_NOEXCEPT;
 
-   //! @copydoc ::boost::intrusive::bstree_algorithms::prev_node(const_node_ptr)
+   //! @copydoc ::boost::intrusive::bstree_algorithms::prev_node(node_ptr)
    static node_ptr prev_node(node_ptr n) BOOST_NOEXCEPT;
 
    //! @copydoc ::boost::intrusive::bstree_algorithms::init(node_ptr)
@@ -323,7 +326,7 @@ class rbtree_algorithms
    }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
-   //! @copydoc ::boost::intrusive::bstree_algorithms::clear_and_dispose(const_node_ptr,Disposer)
+   //! @copydoc ::boost::intrusive::bstree_algorithms::clear_and_dispose(node_ptr,Disposer)
    template<class Disposer>
    static void clear_and_dispose(node_ptr header, Disposer disposer) BOOST_NOEXCEPT;
 
@@ -419,7 +422,7 @@ class rbtree_algorithms
       (const_node_ptr header,  const KeyType &key
       ,KeyNodePtrCompare comp, insert_commit_data &commit_data);
 
-   //! @copydoc ::boost::intrusive::bstree_algorithms::insert_unique_check(const_node_ptr,const_node_ptr,const KeyType&,KeyNodePtrCompare,insert_commit_data&)
+   //! @copydoc ::boost::intrusive::bstree_algorithms::insert_unique_check(const_node_ptr,node_ptr,const KeyType&,KeyNodePtrCompare,insert_commit_data&)
    template<class KeyType, class KeyNodePtrCompare>
    static std::pair<node_ptr, bool> insert_unique_check
       (const_node_ptr header, node_ptr hint, const KeyType &key
@@ -435,17 +438,21 @@ class rbtree_algorithms
    }
 
    //! @copydoc ::boost::intrusive::bstree_algorithms::is_header
-   static bool is_header(const_node_ptr p) BOOST_NOEXCEPT
+   static bool is_header(BOOST_INTRUSIVE_CPARAM(const_node_ptr) p) BOOST_NOEXCEPT
    {
-      return NodeTraits::get_color(p) == NodeTraits::red() &&
-            bstree_algo::is_header(p);
+      if(NodeTraits::get_color(p) != NodeTraits::red())
+         return false;
+      //The root is black, so only the header satisfies parent(parent(p)) == p
+      const_node_ptr const p_parent(NodeTraits::get_parent(p));
+      return !p_parent || NodeTraits::get_parent(p_parent) == p;
    }
 
    /// @cond
    private:
 
+   //BOOST_INTRUSIVE_CPARAM in functions that write nodes: condition 2 of detail::ptr_cparam
    static void rebalance_after_erasure
-      ( node_ptr header, node_ptr z, const typename bstree_algo::data_for_rebalance &info) BOOST_NOEXCEPT
+      ( BOOST_INTRUSIVE_CPARAM(node_ptr) header, BOOST_INTRUSIVE_CPARAM(node_ptr) z, const typename bstree_algo::data_for_rebalance &info) BOOST_NOEXCEPT
    {
       color new_z_color;
       if(info.y != z){
@@ -461,7 +468,7 @@ class rbtree_algorithms
       }
    }
 
-   static void rebalance_after_erasure_restore_invariants(node_ptr header, node_ptr x, node_ptr x_parent) BOOST_NOEXCEPT
+   static void rebalance_after_erasure_restore_invariants(BOOST_INTRUSIVE_CPARAM(node_ptr) header, node_ptr x, node_ptr x_parent) BOOST_NOEXCEPT
    {
       while(1){
          if(x_parent == header || (x && NodeTraits::get_color(x) != NodeTraits::black())){
@@ -546,7 +553,7 @@ class rbtree_algorithms
          NodeTraits::set_color(x, NodeTraits::black());
    }
 
-   static void rebalance_after_insertion(node_ptr header, node_ptr p) BOOST_NOEXCEPT
+   static void rebalance_after_insertion(BOOST_INTRUSIVE_CPARAM(node_ptr) header, node_ptr p) BOOST_NOEXCEPT
    {
       NodeTraits::set_color(p, NodeTraits::red());
       while(1){

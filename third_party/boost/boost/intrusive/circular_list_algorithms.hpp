@@ -17,7 +17,9 @@
 #include <boost/intrusive/detail/config_begin.hpp>
 #include <boost/intrusive/intrusive_fwd.hpp>
 #include <boost/intrusive/detail/workaround.hpp>
+#include <boost/intrusive/detail/mpl.hpp>
 #include <boost/intrusive/detail/algo_type.hpp>
+#include <boost/intrusive/detail/node_chain_sort.hpp>
 #include <cstddef>
 
 #if defined(BOOST_HAS_PRAGMA_ONCE)
@@ -59,6 +61,10 @@ class circular_list_algorithms
    typedef typename NodeTraits::node            node;
    typedef typename NodeTraits::node_ptr        node_ptr;
    typedef typename NodeTraits::const_node_ptr  const_node_ptr;
+   /// @cond
+   typedef typename detail::ptr_cparam<node_ptr>::type        node_ptr_cparam;
+   typedef typename detail::ptr_cparam<const_node_ptr>::type  const_node_ptr_cparam;
+   /// @endcond
    typedef NodeTraits                           node_traits;
 
    //! <b>Effects</b>: Constructs an non-used list element, so that
@@ -80,7 +86,7 @@ class circular_list_algorithms
    //! <b>Complexity</b>: Constant
    //!
    //! <b>Throws</b>: Nothing.
-   inline static bool inited(const_node_ptr this_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bool inited(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {  return !NodeTraits::get_next(this_node); }
 
    //! <b>Effects</b>: Constructs an empty list, making this_node the only
@@ -102,7 +108,7 @@ class circular_list_algorithms
    //! <b>Complexity</b>: Constant
    //!
    //! <b>Throws</b>: Nothing.
-   inline static bool is_empty(const_node_ptr this_node) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static bool is_empty(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {
       return NodeTraits::get_next(this_node) == this_node;
    }
@@ -115,7 +121,7 @@ class circular_list_algorithms
    //! <b>Complexity</b>: Constant
    //!
    //! <b>Throws</b>: Nothing.
-   static bool unique(const_node_ptr this_node) BOOST_NOEXCEPT
+   static bool unique(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {
       node_ptr next = NodeTraits::get_next(this_node);
       return !next || next == this_node;
@@ -129,7 +135,7 @@ class circular_list_algorithms
    //! <b>Complexity</b>: Linear
    //!
    //! <b>Throws</b>: Nothing.
-   static std::size_t count(const_node_ptr this_node) BOOST_NOEXCEPT
+   static std::size_t count(BOOST_INTRUSIVE_CPARAM(const_node_ptr) this_node) BOOST_NOEXCEPT
    {
       std::size_t result = 0;
       const_node_ptr p = this_node;
@@ -309,15 +315,88 @@ class circular_list_algorithms
    //! <b>Complexity</b>: This function is linear time.
    static void reverse(node_ptr p) BOOST_NOEXCEPT
    {
-      node_ptr f(NodeTraits::get_next(p));
-      node_ptr i(NodeTraits::get_next(f)), e(p);
+      node_ptr i(p);
+      do{
+         node_ptr const n(NodeTraits::get_next(i));
+         NodeTraits::set_next(i, NodeTraits::get_previous(i));
+         NodeTraits::set_previous(i, n);
+         i = n;
+      }while(i != p);
+   }
 
-      while(i != e) {
-         node_ptr n = i;
-         i = NodeTraits::get_next(i);
-         transfer(f, n, i);
-         f = n;
+   //! <b>Requires</b>: p must be a node of a circular list (typically its header). "comp" must be a function
+   //!   object that induces a strict weak ordering on node_ptrs: <tt>comp(a, b)</tt> returns
+   //!   true if node a must be placed before node b.
+   //!
+   //! <b>Effects</b>: Stable sorts, according to "comp", all the nodes of the list that follow p
+   //!   (for a circular list, all nodes except p). p is not compared and keeps its position.
+   //!
+   //! <b>Complexity</b>: Approximately N log N comparisons and linear extra
+   //!   memory accesses, where N is the number of nodes. Uses a fixed amount of stack memory.
+   //!
+   //! <b>Throws</b>: If "comp" throws. Basic guarantee: all nodes remain in the list
+   //!   in unspecified order.
+   template<class NodePtrCompare>
+   static void sort(node_ptr p, NodePtrCompare comp)
+   {
+      const node_ptr first = NodeTraits::get_next(p);
+      //Lists with less than two nodes are already sorted
+      if(first != NodeTraits::get_previous(p)){
+         node_ptr head = node_ptr(), tail = node_ptr();
+         BOOST_INTRUSIVE_TRY{
+            detail::node_chain_sort<NodeTraits>::sort(first, p, comp, head, tail);
+         }
+         BOOST_INTRUSIVE_CATCH(...){
+            //All nodes are in the chain [head, tail] in unspecified order
+            priv_relink_sorted(p, head, tail);
+            BOOST_INTRUSIVE_RETHROW;
+         }
+         BOOST_INTRUSIVE_CATCH_END
+         priv_relink_sorted(p, head, tail);
       }
+   }
+
+   //! <b>Requires</b>: p and x must be nodes of two different circular lists (typically their
+   //!   headers). The nodes that follow p in its list and the nodes that follow x in its list
+   //!   must be sorted according to "comp", a function object that induces a strict weak ordering
+   //!   on node_ptrs: <tt>comp(a, b)</tt> returns true if node a must be placed before node b.
+   //!
+   //! <b>Effects</b>: Removes all the nodes of x's list (except x) and inserts them in order
+   //!   in p's list. The merge is stable: if a node of p's list is equivalent to a node of x's list,
+   //!   the node of p's list goes first.
+   //!
+   //! <b>Complexity</b>: Linear: it performs at most N + M - 1 comparisons, where N and M
+   //!   are the number of nodes of each list.
+   //!
+   //! <b>Throws</b>: If "comp" throws. Basic guarantee: all the nodes of x's list
+   //!   are moved to p's list in unspecified order.
+   template<class NodePtrCompare>
+   static void merge(node_ptr p, node_ptr x, NodePtrCompare comp)
+   {
+      const node_ptr first_p = NodeTraits::get_next(p);
+      const node_ptr first_x = NodeTraits::get_next(x);
+      if(first_x == x){
+         return;
+      }
+      else if(first_p == p){
+         transfer(p, first_x, x);
+         return;
+      }
+      typedef detail::node_chain_sort<NodeTraits> chain_sort;
+      node_ptr head = node_ptr(), tail = node_ptr(), last_x = node_ptr();
+      BOOST_INTRUSIVE_TRY{
+         chain_sort::template merge_nodes<typename chain_sort::next_prev_linker>
+            ( first_p, first_x, NodeTraits::get_previous(p), NodeTraits::get_previous(x)
+            , p, x, comp, head, tail, last_x);
+      }
+      BOOST_INTRUSIVE_CATCH(...){
+         chain_sort::next_prev_linker::link(p, head);
+         init_header(x);
+         BOOST_INTRUSIVE_RETHROW;
+      }
+      BOOST_INTRUSIVE_CATCH_END
+      chain_sort::next_prev_linker::link(p, head);
+      init_header(x);
    }
 
    //! <b>Effects</b>: Moves the node p n positions towards the end of the list.
@@ -368,7 +447,7 @@ class circular_list_algorithms
    //! <b>Complexity</b>: Linear
    //!
    //! <b>Throws</b>: Nothing.
-   static std::size_t distance(const_node_ptr f, const_node_ptr l) BOOST_NOEXCEPT
+   static std::size_t distance(const_node_ptr f, BOOST_INTRUSIVE_CPARAM(const_node_ptr) l) BOOST_NOEXCEPT
    {
       std::size_t result = 0;
       while(f != l){
@@ -443,6 +522,19 @@ class circular_list_algorithms
    }
 
    private:
+   //Links the null-terminated, next-linked chain [head, tail] to p and rebuilds "previous" links
+   static void priv_relink_sorted(node_ptr p, node_ptr head, node_ptr tail) BOOST_NOEXCEPT
+   {
+      NodeTraits::set_next(p, head);
+      node_ptr prev = p;
+      for(node_ptr n = head; n != node_ptr(); n = NodeTraits::get_next(n)){
+         NodeTraits::set_previous(n, prev);
+         prev = n;
+      }
+      NodeTraits::set_next(tail, p);
+      NodeTraits::set_previous(p, tail);
+   }
+
    static void swap_prev(node_ptr this_node, node_ptr other_node) BOOST_NOEXCEPT
    {
       node_ptr temp(NodeTraits::get_previous(this_node));

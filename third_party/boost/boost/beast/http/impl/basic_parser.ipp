@@ -823,21 +823,20 @@ do_field(field f,
             return;
         }
 
+        if(! validate_list(opt_token_list{value}))
+        {
+            // malformed coding list
+            BOOST_BEAST_ASSIGN_EC(ec, error::bad_transfer_encoding);
+            return;
+        }
+
         // Record that a Transfer-Encoding was present so a Content-Length
         // arriving afterwards is rejected the same way it would be if the
         // fields arrived in the opposite order.
         f_ |= flagTransferEncoding;
 
         ec = {};
-        auto const v = token_list{value};
-        auto const p = std::find_if(v.begin(), v.end(),
-            [&](string_view const& s)
-            {
-                return beast::iequals("chunked"_sv, s);
-            });
-        if(p == v.end())
-            return;
-        if(std::next(p) != v.end())
+        if(! detail::is_chunked_coding(value))
             return;
         len_ = 0;
         f_ |= flagChunked;

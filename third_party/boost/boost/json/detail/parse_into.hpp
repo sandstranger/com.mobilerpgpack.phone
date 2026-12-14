@@ -18,6 +18,7 @@
 #include <boost/json/value.hpp>
 #include <boost/describe/enum_from_string.hpp>
 
+#include <bitset>
 #include <vector>
 
 /*
@@ -36,9 +37,9 @@
  * handler (in this case, it's the top handler, into_handler<T>). The type is
  * actually an alias to class template converting_handler, which has a separate
  * specialisation for every conversion category from the list of generic
- * conversion categories (e.g. sequence_conversion_tag, tuple_conversion_tag,
- * etc.) Instantiations of the template store a pointer to the parent handler
- * and a pointer to the value T.
+ * conversion categories (e.g. sequence_category, tuple_category, etc.)
+ * Instantiations of the template store a pointer to the parent handler and a
+ * pointer to the value T.
  *
  * The nested handler handles specific parser events by setting error_code to
  * an appropriate value, if it receives an event it isn't supposed to handle
@@ -75,12 +76,16 @@ namespace boost {
 namespace json {
 namespace detail {
 
-template< class Impl, class T, class Parent >
+template< conversion_category C, class T, class Parent >
 class converting_handler;
 
 // get_handler
 template< class V, class P >
-using get_handler = converting_handler< generic_conversion_category<V>, V, P >;
+using get_handler = converting_handler<
+    get_conversion_category<
+        V, void, direct_custom_checks, direct_fallback_checks>::value,
+    V,
+    P>;
 
 template<error E> class handler_error_base
 {
@@ -268,7 +273,7 @@ bool integral_in_range( std::uint64_t v )
 }
 
 template< class V, class P >
-class converting_handler<integral_conversion_tag, V, P>
+class converting_handler<conversion_category::integer, V, P>
     : public scalar_handler<P, error::not_integer>
 {
 private:
@@ -312,7 +317,7 @@ public:
 
 // floating point handler
 template< class V, class P>
-class converting_handler<floating_point_conversion_tag, V, P>
+class converting_handler<conversion_category::floating_point, V, P>
     : public scalar_handler<P, error::not_double>
 {
 private:
@@ -350,7 +355,7 @@ public:
 
 // string handler
 template< class V, class P >
-class converting_handler<string_like_conversion_tag, V, P>
+class converting_handler<string_category::value, V, P>
     : public scalar_handler<P, error::not_string>
 {
 private:
@@ -389,7 +394,7 @@ public:
 
 // bool handler
 template< class V, class P >
-class converting_handler<bool_conversion_tag, V, P>
+class converting_handler<conversion_category::boolean, V, P>
     : public scalar_handler<P, error::not_bool>
 {
 private:
@@ -410,7 +415,7 @@ public:
 
 // null handler
 template< class V, class P >
-class converting_handler<null_like_conversion_tag, V, P>
+class converting_handler<null_category::value, V, P>
     : public scalar_handler<P, error::not_null>
 {
 private:
@@ -431,7 +436,7 @@ public:
 
 // described enum handler
 template< class V, class P >
-class converting_handler<described_enum_conversion_tag, V, P>
+class converting_handler<described_enum_category::value, V, P>
     : public scalar_handler<P, error::not_string>
 {
 #ifndef BOOST_DESCRIBE_CXX14
@@ -472,6 +477,7 @@ public:
             return false;
         }
 
+        name_.clear();
         return this->parent_->signal_value(ec);
     }
 
@@ -479,7 +485,7 @@ public:
 };
 
 template< class V, class P >
-class converting_handler<no_conversion_tag, V, P>
+class converting_handler<unknown_category::value, V, P>
 {
     static_assert( sizeof(V) == 0, "This type is not supported" );
 };
@@ -536,9 +542,9 @@ clear_container(
 }
 
 template< class V, class P >
-class converting_handler<sequence_conversion_tag, V, P>
+class converting_handler<sequence_category::value, V, P>
     : public composite_handler<
-        converting_handler<sequence_conversion_tag, V, P>,
+        converting_handler<sequence_category::value, V, P>,
         detail::value_type<V>,
         P,
         error::not_array>
@@ -585,8 +591,6 @@ public:
             return false;
         }
 
-        inserter = detail::inserter(*value_, inserter_implementation<V>());
-
         return converting_handler::composite_handler::signal_end(ec);
     }
 
@@ -597,6 +601,7 @@ public:
 
         this->inner_active_ = true;
         clear_container( *value_, inserter_implementation<V>() );
+        inserter = detail::inserter(*value_, inserter_implementation<V>());
         return true;
     }
 
@@ -611,9 +616,9 @@ public:
 
 // map handler
 template< class V, class P >
-class converting_handler<map_like_conversion_tag, V, P>
+class converting_handler<map_category::value, V, P>
     : public composite_handler<
-        converting_handler<map_like_conversion_tag, V, P>,
+        converting_handler<map_category::value, V, P>,
         detail::mapped_type<V>,
         P,
         error::not_object>
@@ -800,7 +805,7 @@ struct tuple_accessor
 };
 
 template< class T, class P >
-class converting_handler<tuple_conversion_tag, T, P>
+class converting_handler<tuple_category::value, T, P>
 {
 
 private:
@@ -1121,7 +1126,7 @@ struct ignoring_handler
 };
 
 template<class V, class P>
-class converting_handler<described_class_conversion_tag, V, P>
+class converting_handler<described_class_category::value, V, P>
 {
 #if !defined(BOOST_DESCRIBE_CXX14)
 
@@ -1152,7 +1157,7 @@ private:
 
     handler_tuple<converting_handler, InnerHandlers> handlers_;
     int inner_active_ = -1;
-    std::size_t activated_ = 0;
+    std::bitset<mp11::mp_size<Dt>::value> seen_;
 
 public:
     converting_handler( converting_handler const& ) = delete;
@@ -1184,7 +1189,7 @@ public:
             inner_active_,
             is_required_checker{});
         if( required_member )
-            ++activated_;
+            seen_[inner_active_] = true;
 
         key_ = {};
         inner_active_ = -1;
@@ -1214,7 +1219,10 @@ public:
     bool on_object_begin( system::error_code& ec )
     {
         if( inner_active_ < 0 )
+        {
+            seen_.reset();
             return true;
+        }
 
         BOOST_JSON_INVOKE_INNER( on_object_begin(ec) );
     }
@@ -1225,7 +1233,7 @@ public:
         {
             using C = mp11::mp_count_if<Dt, is_optional_like>;
             constexpr int N = mp11::mp_size<Dt>::value - C::value;
-            if( activated_ < N )
+            if( seen_.count() < N )
             {
                 BOOST_JSON_FAIL( ec, error::size_mismatch );
                 return false;
@@ -1466,7 +1474,7 @@ using inner_handler_variant = mp11::mp_push_front<
     variant2::monostate>;
 
 template< class T, class P >
-class converting_handler<variant_conversion_tag, T, P>
+class converting_handler<variant_category::value, T, P>
 {
 private:
     using variant_size = mp11::mp_size<T>;
@@ -1597,7 +1605,7 @@ public:
 
     bool on_array_end( system::error_code& ec )
     {
-        if( !inner_active_ )
+        if( inner_active_ < 0 )
             return signal_end(ec);
 
         BOOST_JSON_INVOKE_INNER( array_end_handler_event{}, ec );
@@ -1663,7 +1671,7 @@ public:
 
 // optional handler
 template<class V, class P>
-class converting_handler<optional_conversion_tag, V, P>
+class converting_handler<optional_category::value, V, P>
 {
 private:
     using inner_type = value_result_type<V>;
@@ -1788,7 +1796,7 @@ public:
 
 // path handler
 template< class V, class P >
-class converting_handler<path_conversion_tag, V, P>
+class converting_handler<path_category::value, V, P>
     : public scalar_handler<P, error::not_string>
 {
 private:
@@ -1860,10 +1868,14 @@ public:
         return true;
     }
 
+    // LCOV_EXCL_START
+    // the top handler is never inside an array, so nested handlers have no
+    // array end to forward to it
     bool signal_end(system::error_code&)
     {
         return true;
     }
+    // LCOV_EXCL_STOP
 
     bool on_document_begin( system::error_code& )
     {

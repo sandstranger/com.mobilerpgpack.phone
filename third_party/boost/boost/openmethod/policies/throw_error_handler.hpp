@@ -1,4 +1,4 @@
-// Copyright (c) 2018-2025 Jean-Louis Leroy
+// Copyright (c) 2017-2026 Jean-Louis Leroy
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -16,6 +16,11 @@ namespace boost::openmethod::policies {
 
 //! Throws error as an exception.
 //!
+//!
+//! @par Example
+//! include:policies.cpp#throw_error_handler_registry;throw_error_handler_catch
+//!
+//! @see [Error Handling](xref:ROOT:error_handling.adoc)
 struct throw_error_handler : error_handler {
     //! A ErrorHandlerFn metafunction.
     //!
@@ -33,8 +38,8 @@ struct throw_error_handler : error_handler {
         template<class Error>
         [[noreturn]] static auto error(const Error& error) -> void {
             struct wrapper : Error, std::runtime_error {
-                wrapper(const Error& error, std::string&& description)
-                    : Error(error), std::runtime_error(description) {
+                wrapper(const Error& error, std::string&& description) :
+                    Error(error), std::runtime_error(description) {
                 }
             };
 

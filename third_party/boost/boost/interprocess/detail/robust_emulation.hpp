@@ -117,6 +117,7 @@ class robust_mutex_lock_file
       while(1){
          bool acquired;
          if(!try_acquire_file_lock(fd, acquired) || !acquired ){
+            close_file(fd);
             throw interprocess_exception(other_error, "Robust emulation robust_mutex_lock_file constructor failed: try_acquire_file_lock");
          }
          //Creating exclusively must fail with already_exists_error
@@ -339,7 +340,7 @@ inline void robust_spin_mutex<Mutex>::consistent()
 {
    //This function supposes the previous state was "fixing"
    //and the current process holds the mutex
-   if(atomic_read32(&this->state) != fixing_state &&
+   if(atomic_read32(&this->state) != fixing_state ||
       atomic_read32(&this->owner) != (boost::uint32_t)get_current_process_id()){
       throw interprocess_exception(lock_error, "Broken id");
    }

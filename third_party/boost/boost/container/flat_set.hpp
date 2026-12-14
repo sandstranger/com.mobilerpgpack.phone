@@ -135,8 +135,7 @@ class flat_set
    //!
    //! <b>Complexity</b>: Constant.
    inline
-   flat_set() BOOST_NOEXCEPT_IF(dtl::is_nothrow_default_constructible<AllocatorOrContainer>::value &&
-                                dtl::is_nothrow_default_constructible<Compare>::value)
+   flat_set() BOOST_NOEXCEPT_IF(dtl::is_nothrow_default_constructible<tree_t>::value)
       : tree_t()
    {}
 
@@ -367,7 +366,7 @@ class flat_set
    //!
    //! <b>Postcondition</b>: x is emptied.
    inline flat_set(BOOST_RV_REF(flat_set) x)
-      BOOST_NOEXCEPT_IF(boost::container::dtl::is_nothrow_move_constructible<Compare>::value)
+      BOOST_NOEXCEPT_IF(dtl::is_nothrow_move_constructible<tree_t>::value)
       : tree_t(BOOST_MOVE_BASE(tree_t, x))
    {}
 
@@ -399,10 +398,17 @@ class flat_set
    //!   propagate_on_container_move_assignment is true or
    //!   this->get>allocator() == x.get_allocator(). Linear otherwise.
    inline flat_set& operator=(BOOST_RV_REF(flat_set) x)
-      BOOST_NOEXCEPT_IF( (allocator_traits_type::propagate_on_container_move_assignment::value ||
-                          allocator_traits_type::is_always_equal::value) &&
-                           boost::container::dtl::is_nothrow_move_assignable<Compare>::value)
+      BOOST_NOEXCEPT_IF(dtl::is_nothrow_move_assignable<tree_t>::value)
    {  return static_cast<flat_set&>(this->tree_t::operator=(BOOST_MOVE_BASE(tree_t, x)));  }
+
+   //! <b>Effects</b>: x.swap(y)
+   //!
+   //! <b>Throws</b>: If x.swap(y) throws. It is noexcept if x.swap(y) is noexcept.
+   //!
+   //! <b>Complexity</b>: Constant.
+   inline friend void swap(flat_set& x, flat_set& y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
 #if !defined(BOOST_NO_CXX11_HDR_INITIALIZER_LIST)
    //! <b>Effects</b>: Copy all elements from il to *this.
@@ -867,12 +873,13 @@ class flat_set
 
    //! <b>Effects</b>: Swaps the contents of *this and x.
    //!
-   //! <b>Throws</b>: Nothing.
+   //! <b>Throws</b>: If the swap of the comparison objects or of the sequences throws.
+   //!   It is noexcept if the swaps of Compare and sequence_type are noexcept.
    //!
    //! <b>Complexity</b>: Constant.
    void swap(flat_set& x)
-      BOOST_NOEXCEPT_IF(  allocator_traits_type::is_always_equal::value
-                                 && boost::container::dtl::is_nothrow_swappable<Compare>::value );
+      BOOST_NOEXCEPT_IF(  boost::container::dtl::is_nothrow_swappable<sequence_type>::value
+                       && boost::container::dtl::is_nothrow_swappable<Compare>::value );
 
    //! <b>Effects</b>: erase(begin(),end()).
    //!
@@ -1149,12 +1156,6 @@ class flat_set
    //! <b>Complexity</b>: Linear to the number of elements in the container.
    friend bool operator>=(const flat_set& x, const flat_set& y);
 
-   //! <b>Effects</b>: x.swap(y)
-   //!
-   //! <b>Complexity</b>: Constant.
-   friend void swap(flat_set& x, flat_set& y)
-      BOOST_NOEXCEPT_IF(  allocator_traits_type::is_always_equal::value
-                                 && boost::container::dtl::is_nothrow_swappable<Compare>::value );
 
    //! <b>Effects</b>: Extracts the internal sequence container.
    //!
@@ -1199,11 +1200,13 @@ class flat_set
 
 //! <b>Effects</b>: Erases all elements that satisfy the predicate pred from the container c.
 //!
+//! <b>Throws</b>: If pred or the move assignment of the elements throws, c is left empty.
+//!
 //! <b>Complexity</b>: Linear.
 template <class K, class C, class A, class Pred>
 inline typename flat_set<K, C, A>::size_type erase_if(flat_set<K, C, A>& c, Pred pred)
 {
-   return container_erase_if(c, pred);
+   return dtl::flat_tree_container_erase_if(c.get_sequence_ref(), pred);
 }
 
 #ifndef BOOST_CONTAINER_NO_CXX17_CTAD
@@ -1374,8 +1377,7 @@ class flat_multiset
    typedef typename sequence_type::const_reverse_iterator                           const_reverse_iterator;
 
    //! @copydoc ::boost::container::flat_set::flat_set()
-   inline flat_multiset() BOOST_NOEXCEPT_IF(dtl::is_nothrow_default_constructible<AllocatorOrContainer>::value &&
-                                                                 dtl::is_nothrow_default_constructible<Compare>::value)
+   inline flat_multiset() BOOST_NOEXCEPT_IF(dtl::is_nothrow_default_constructible<tree_t>::value)
       : tree_t()
    {}
 
@@ -1542,7 +1544,7 @@ class flat_multiset
 
    //! @copydoc ::boost::container::flat_set::flat_set(flat_set &&)
    inline flat_multiset(BOOST_RV_REF(flat_multiset) x)
-      BOOST_NOEXCEPT_IF(boost::container::dtl::is_nothrow_move_constructible<Compare>::value)
+      BOOST_NOEXCEPT_IF(dtl::is_nothrow_move_constructible<tree_t>::value)
       : tree_t(boost::move(static_cast<tree_t&>(x)))
    {}
 
@@ -1562,10 +1564,17 @@ class flat_multiset
 
    //! @copydoc ::boost::container::flat_set::operator=(flat_set &&)
    inline flat_multiset& operator=(BOOST_RV_REF(flat_multiset) x)
-      BOOST_NOEXCEPT_IF( (allocator_traits_type::propagate_on_container_move_assignment::value ||
-                          allocator_traits_type::is_always_equal::value) &&
-                           boost::container::dtl::is_nothrow_move_assignable<Compare>::value)
+      BOOST_NOEXCEPT_IF(dtl::is_nothrow_move_assignable<tree_t>::value)
    {  return static_cast<flat_multiset&>(this->tree_t::operator=(BOOST_MOVE_BASE(tree_t, x)));  }
+
+   //! <b>Effects</b>: x.swap(y)
+   //!
+   //! <b>Throws</b>: If x.swap(y) throws. It is noexcept if x.swap(y) is noexcept.
+   //!
+   //! <b>Complexity</b>: Constant.
+   inline friend void swap(flat_multiset& x, flat_multiset& y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
 #if !defined(BOOST_NO_CXX11_HDR_INITIALIZER_LIST)
    //! @copydoc ::boost::container::flat_set::operator=(std::initializer_list<value_type>)
@@ -1827,8 +1836,8 @@ class flat_multiset
 
    //! @copydoc ::boost::container::flat_set::swap
    void swap(flat_multiset& x)
-      BOOST_NOEXCEPT_IF(  allocator_traits_type::is_always_equal::value
-                                 && boost::container::dtl::is_nothrow_swappable<Compare>::value );
+      BOOST_NOEXCEPT_IF(  boost::container::dtl::is_nothrow_swappable<sequence_type>::value
+                       && boost::container::dtl::is_nothrow_swappable<Compare>::value );
 
    //! @copydoc ::boost::container::flat_set::clear
    void clear() BOOST_NOEXCEPT_OR_NOTHROW;
@@ -1915,12 +1924,6 @@ class flat_multiset
    //! <b>Complexity</b>: Linear to the number of elements in the container.
    friend bool operator>=(const flat_multiset& x, const flat_multiset& y);
 
-   //! <b>Effects</b>: x.swap(y)
-   //!
-   //! <b>Complexity</b>: Constant.
-   friend void swap(flat_multiset& x, flat_multiset& y)
-      BOOST_NOEXCEPT_IF(  allocator_traits_type::is_always_equal::value
-                                 && boost::container::dtl::is_nothrow_swappable<Compare>::value );
 
    //! <b>Effects</b>: Extracts the internal sequence container.
    //!
@@ -1964,11 +1967,13 @@ class flat_multiset
 
 //! <b>Effects</b>: Erases all elements that satisfy the predicate pred from the container c.
 //!
+//! <b>Throws</b>: If pred or the move assignment of the elements throws, c is left empty.
+//!
 //! <b>Complexity</b>: Linear.
 template <class K, class C, class A, class Pred>
 inline typename flat_multiset<K, C, A>::size_type erase_if(flat_multiset<K, C, A>& c, Pred pred)
 {
-   return container_erase_if(c, pred);
+   return dtl::flat_tree_container_erase_if(c.get_sequence_ref(), pred);
 }
 
 #ifndef BOOST_CONTAINER_NO_CXX17_CTAD

@@ -40,6 +40,7 @@
 #     include <dirent.h>
 #     include <cerrno>
 #     include <cstdio>
+#     include <boost/interprocess/sync/spin/wait.hpp>
 #     if 0
 #        include <sys/file.h>
 #     endif
@@ -159,7 +160,8 @@ template<class CharT>
 inline file_handle_t create_new_file
    (const CharT *name, mode_t mode, const permissions & perm = permissions(), bool temporary = false)
 {
-   unsigned long attr = temporary ? winapi::file_attribute_temporary : 0;
+   unsigned long attr = winapi::file_attribute_not_content_indexed
+      | (temporary ? winapi::file_attribute_temporary : 0);
    return winapi::create_file
       ( name, (unsigned int)mode, winapi::create_new, attr
       , (winapi::interprocess_security_attributes*)perm.get_permissions());
@@ -169,7 +171,8 @@ template <class CharT>
 inline file_handle_t create_or_open_file
    (const CharT *name, mode_t mode, const permissions & perm = permissions(), bool temporary = false)
 {
-   unsigned long attr = temporary ? winapi::file_attribute_temporary : 0;
+   unsigned long attr = winapi::file_attribute_not_content_indexed
+      | (temporary ? winapi::file_attribute_temporary : 0);
    return winapi::create_file
       ( name, (unsigned int)mode, winapi::open_always, attr
       , (winapi::interprocess_security_attributes*)perm.get_permissions());
@@ -179,7 +182,10 @@ template<class CharT>
 inline file_handle_t open_existing_file
    (const CharT *name, mode_t mode, bool temporary = false)
 {
-   unsigned long attr = temporary ? winapi::file_attribute_temporary : 0;
+   //Note: CreateFile ignores dwFlagsAndAttributes when opening an existing file,
+   //so this attribute has no effect here; kept for symmetry with the other overloads.
+   unsigned long attr = winapi::file_attribute_not_content_indexed
+      | (temporary ? winapi::file_attribute_temporary : 0);
    return winapi::create_file
       (name, (unsigned int)mode, winapi::open_existing, attr, 0);
 }
@@ -565,6 +571,9 @@ inline file_handle_t create_or_open_file
    int ret = -1;
    //We need a loop to change permissions correctly using fchmod, since
    //with "O_CREAT only" ::open we don't know if we've created or opened the file.
+   //Cap retries: a peer unlinking in a loop must not spin forever.
+   spin_wait swait;
+   unsigned tries = 0;
    while(true){
       ret = BOOST_INTERPROCESS_EINTR_RETRY(int, -1, ::open(name, ((int)mode) | O_EXCL | O_CREAT, perm.get_permissions()));
       if(ret >= 0){
@@ -576,6 +585,12 @@ inline file_handle_t create_or_open_file
          if((ret = BOOST_INTERPROCESS_EINTR_RETRY(int, -1, ::open(name, (int)mode))) >= 0 || errno != ENOENT){
             break;
          }
+         if(++tries == BOOST_INTERPROCESS_MANAGED_OPEN_OR_CREATE_INITIALIZE_MAX_TRIES){
+            errno = EBUSY;
+            ret = -1;
+            break;
+         }
+         swait.yield();
       }
       else{
          break;

@@ -19,6 +19,7 @@
 #define BOOST_INTRUSIVE_SGTREE_HPP
 
 #include <boost/intrusive/detail/config_begin.hpp>
+#include <boost/intrusive/detail/workaround.hpp>
 #include <boost/intrusive/intrusive_fwd.hpp>
 #include <boost/intrusive/detail/assert.hpp>
 #include <boost/intrusive/bs_set_hook.hpp>
@@ -69,14 +70,14 @@ inline std::size_t calculate_h_sqrt2 (std::size_t n)
 
 struct h_alpha_sqrt2_t
 {
-   h_alpha_sqrt2_t(void){}
-   std::size_t operator()(std::size_t n) const
+   BOOST_INTRUSIVE_FORCEINLINE h_alpha_sqrt2_t(void){}
+   BOOST_INTRUSIVE_FORCEINLINE std::size_t operator()(std::size_t n) const
    {  return calculate_h_sqrt2(n);  }
 };
 
 struct alpha_0_75_by_max_size_t
 {
-   alpha_0_75_by_max_size_t(void){}
+   BOOST_INTRUSIVE_FORCEINLINE alpha_0_75_by_max_size_t(void){}
 
    std::size_t operator()(std::size_t max_tree_size) const
    {
@@ -93,7 +94,7 @@ struct alpha_0_75_by_max_size_t
 
 struct h_alpha_t
 {
-   explicit h_alpha_t(float inv_minus_logalpha)
+   BOOST_INTRUSIVE_FORCEINLINE explicit h_alpha_t(float inv_minus_logalpha)
       :  inv_minus_logalpha_(inv_minus_logalpha)
    {}
 
@@ -118,11 +119,11 @@ struct h_alpha_t
 
 struct alpha_by_max_size_t
 {
-   explicit alpha_by_max_size_t(float alpha)
+   BOOST_INTRUSIVE_FORCEINLINE explicit alpha_by_max_size_t(float alpha)
       :  alpha_(alpha)
    {}
 
-   float operator()(std::size_t max_tree_size) const
+   BOOST_INTRUSIVE_FORCEINLINE float operator()(std::size_t max_tree_size) const
    {  return float(max_tree_size)*alpha_;   }
 
    private:
@@ -148,13 +149,13 @@ struct alpha_holder
       inv_minus_logalpha_ = 1/(-detail::fast_log2(alpha));
    }
 
-   h_alpha_t get_h_alpha_t() const
+   BOOST_INTRUSIVE_FORCEINLINE h_alpha_t get_h_alpha_t() const
    {  return h_alpha_t(inv_minus_logalpha_);  }
 
-   multiply_by_alpha_t get_multiply_by_alpha_t() const
+   BOOST_INTRUSIVE_FORCEINLINE multiply_by_alpha_t get_multiply_by_alpha_t() const
    {  return multiply_by_alpha_t(alpha_);  }
 
-   SizeType &get_max_tree_size()
+   BOOST_INTRUSIVE_FORCEINLINE SizeType &get_max_tree_size()
    {  return max_tree_size_;  }
 
    protected:
@@ -172,11 +173,11 @@ struct alpha_holder<false, SizeType>
    typedef boost::intrusive::detail::h_alpha_sqrt2_t           h_alpha_t;
    typedef boost::intrusive::detail::alpha_0_75_by_max_size_t  multiply_by_alpha_t;
 
-   alpha_holder()
+   BOOST_INTRUSIVE_FORCEINLINE alpha_holder()
       : max_tree_size_()
    {}
 
-   float get_alpha() const
+   BOOST_INTRUSIVE_FORCEINLINE float get_alpha() const
    {  return 0.70710677f;  }
 
    void set_alpha(float)
@@ -184,13 +185,13 @@ struct alpha_holder<false, SizeType>
       BOOST_INTRUSIVE_INVARIANT_ASSERT(0);
    }
 
-   h_alpha_t get_h_alpha_t() const
+   BOOST_INTRUSIVE_FORCEINLINE h_alpha_t get_h_alpha_t() const
    {  return h_alpha_t();  }
 
-   multiply_by_alpha_t get_multiply_by_alpha_t() const
+   BOOST_INTRUSIVE_FORCEINLINE multiply_by_alpha_t get_multiply_by_alpha_t() const
    {  return multiply_by_alpha_t();  }
 
-   SizeType &get_max_tree_size()
+   BOOST_INTRUSIVE_FORCEINLINE SizeType &get_max_tree_size()
    {  return max_tree_size_;  }
 
    protected:
@@ -225,14 +226,14 @@ template<class T, class ...Options>
 #else
 template<class ValueTraits, class VoidOrKeyOfValue, class VoidOrKeyComp, class SizeType, bool FloatingPoint, typename HeaderHolder>
 #endif
-class sgtree_impl
+class BOOST_INTRUSIVE_EMPTY_BASES sgtree_impl
    /// @cond
    :  public bstree_impl<ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, SizeType, true, SgTreeAlgorithms, HeaderHolder>
    ,  public detail::alpha_holder<FloatingPoint, SizeType>
    /// @endcond
 {
    public:
-   typedef ValueTraits                                               value_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(ValueTraits)                                               value_traits;
    /// @cond
    typedef bstree_impl< ValueTraits, VoidOrKeyOfValue, VoidOrKeyComp, SizeType
                       , true, SgTreeAlgorithms, HeaderHolder>        tree_type;
@@ -240,25 +241,25 @@ class sgtree_impl
 
    /// @endcond
 
-   typedef typename implementation_defined::pointer                  pointer;
-   typedef typename implementation_defined::const_pointer            const_pointer;
-   typedef typename implementation_defined::value_type               value_type;
-   typedef typename implementation_defined::key_type                 key_type;
-   typedef typename implementation_defined::key_of_value             key_of_value;
-   typedef typename implementation_defined::reference                reference;
-   typedef typename implementation_defined::const_reference          const_reference;
-   typedef typename implementation_defined::difference_type          difference_type;
-   typedef typename implementation_defined::size_type                size_type;
-   typedef typename implementation_defined::value_compare            value_compare;
-   typedef typename implementation_defined::key_compare              key_compare;
-   typedef typename implementation_defined::iterator                 iterator;
-   typedef typename implementation_defined::const_iterator           const_iterator;
-   typedef typename implementation_defined::reverse_iterator         reverse_iterator;
-   typedef typename implementation_defined::const_reverse_iterator   const_reverse_iterator;
-   typedef typename implementation_defined::node_traits              node_traits;
-   typedef typename implementation_defined::node                     node;
-   typedef typename implementation_defined::node_ptr                 node_ptr;
-   typedef typename implementation_defined::const_node_ptr           const_node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::pointer)                  pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_pointer)            const_pointer;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_type)               value_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_type)                 key_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_of_value)             key_of_value;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reference)                reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reference)          const_reference;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::difference_type)          difference_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::size_type)                size_type;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::value_compare)            value_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::key_compare)              key_compare;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::iterator)                 iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_iterator)           const_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::reverse_iterator)         reverse_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_reverse_iterator)   const_reverse_iterator;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_traits)              node_traits;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node)                     node;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::node_ptr)                 node_ptr;
+   typedef BOOST_INTRUSIVE_IMPDEF(typename implementation_defined::const_node_ptr)           const_node_ptr;
    typedef BOOST_INTRUSIVE_IMPDEF(sgtree_algorithms<node_traits>)    node_algorithms;
 
    static const bool constant_time_size      = implementation_defined::constant_time_size;
@@ -287,12 +288,12 @@ class sgtree_impl
    typedef BOOST_INTRUSIVE_IMPDEF(typename node_algorithms::insert_commit_data) insert_commit_data;
 
    //! @copydoc ::boost::intrusive::bstree::bstree()
-   sgtree_impl()
+   BOOST_INTRUSIVE_FORCEINLINE sgtree_impl()
       :  tree_type()
    {}
 
    //! @copydoc ::boost::intrusive::bstree::bstree(const key_compare &,const value_traits &)
-   explicit sgtree_impl( const key_compare &cmp, const value_traits &v_traits = value_traits())
+   BOOST_INTRUSIVE_FORCEINLINE explicit sgtree_impl( const key_compare &cmp, const value_traits &v_traits = value_traits())
       :  tree_type(cmp, v_traits)
    {}
 
@@ -310,30 +311,47 @@ class sgtree_impl
    }
 
    //! @copydoc ::boost::intrusive::bstree::bstree(bstree &&)
-   sgtree_impl(BOOST_RV_REF(sgtree_impl) x)
+   BOOST_INTRUSIVE_FORCEINLINE sgtree_impl(BOOST_RV_REF(sgtree_impl) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_constructible<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_constructible<value_traits>::value)
       :  tree_type(BOOST_MOVE_BASE(tree_type, x)), alpha_traits(x.get_alpha_traits())
-   {  ::boost::adl_move_swap(this->get_alpha_traits(), x.get_alpha_traits());   }
+   {}
 
    //! @copydoc ::boost::intrusive::bstree::operator=(bstree &&)
    sgtree_impl& operator=(BOOST_RV_REF(sgtree_impl) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value)
+   #endif
    {
       this->get_alpha_traits() = x.get_alpha_traits();
       return static_cast<sgtree_impl&>(tree_type::operator=(BOOST_MOVE_BASE(tree_type, x)));
    }
 
    /// @cond
+   //The move assignment when BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS is not defined
+   BOOST_INTRUSIVE_FORCEINLINE void move_assign_unlink(sgtree_impl &x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_copy_assignable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_move_assignable<value_traits>::value)
+   {
+      this->get_alpha_traits() = x.get_alpha_traits();
+      tree_type::move_assign_unlink(x);
+   }
+   /// @endcond
+
+   /// @cond
    private:
 
-   const alpha_traits &get_alpha_traits() const
+   BOOST_INTRUSIVE_FORCEINLINE const alpha_traits &get_alpha_traits() const
    {  return *this;  }
 
-   alpha_traits &get_alpha_traits()
+   BOOST_INTRUSIVE_FORCEINLINE alpha_traits &get_alpha_traits()
    {  return *this;  }
 
-   h_alpha_t get_h_alpha_func() const
+   BOOST_INTRUSIVE_FORCEINLINE h_alpha_t get_h_alpha_func() const
    {  return this->get_alpha_traits().get_h_alpha_t();  }
 
-   multiply_by_alpha_t get_alpha_by_max_size_func() const
+   BOOST_INTRUSIVE_FORCEINLINE multiply_by_alpha_t get_alpha_by_max_size_func() const
    {  return this->get_alpha_traits().get_multiply_by_alpha_t(); }
 
    /// @endcond
@@ -417,11 +435,18 @@ class sgtree_impl
 
    //! @copydoc ::boost::intrusive::bstree::swap
    void swap(sgtree_impl& other)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_swappable<key_compare>::value &&
+                        ::boost::move_detail::is_nothrow_swappable<value_traits>::value)
    {
       //This can throw
       this->tree_type::swap(static_cast<tree_type&>(other));
       ::boost::adl_move_swap(this->get_alpha_traits(), other.get_alpha_traits());
    }
+
+   //! @copydoc ::boost::intrusive::sgtree::swap
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(sgtree_impl &x, sgtree_impl &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
 
    //! @copydoc ::boost::intrusive::bstree::clone_from(const bstree&,Cloner,Disposer)
    //! Additional notes: it also copies the alpha factor from the source container.
@@ -528,12 +553,12 @@ class sgtree_impl
    }
 
    //! @copydoc ::boost::intrusive::bstree::insert_unique_check(const key_type&,insert_commit_data&)
-   std::pair<iterator, bool> insert_unique_check
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator, bool> insert_unique_check
       (const key_type &key, insert_commit_data &commit_data)
    {  return this->insert_unique_check(key, this->key_comp(), commit_data);   }
 
    //! @copydoc ::boost::intrusive::bstree::insert_unique_check(const_iterator,const key_type&,insert_commit_data&)
-   std::pair<iterator, bool> insert_unique_check
+   BOOST_INTRUSIVE_FORCEINLINE std::pair<iterator, bool> insert_unique_check
       (const_iterator hint, const key_type &key, insert_commit_data &commit_data)
    {  return this->insert_unique_check(hint, key, this->key_comp(), commit_data);   }
 
@@ -626,11 +651,11 @@ class sgtree_impl
    }
 
    //! @copydoc ::boost::intrusive::bstree::erase(const_iterator,const_iterator)
-   iterator erase(const_iterator b, const_iterator e) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase(const_iterator b, const_iterator e) BOOST_NOEXCEPT
    {  size_type n;   return private_erase(b, e, n);   }
 
    //! @copydoc ::boost::intrusive::bstree::erase(const key_type &)
-   size_type erase(const key_type &key)
+   BOOST_INTRUSIVE_FORCEINLINE size_type erase(const key_type &key)
    {  return this->erase(key, this->key_comp());   }
 
    //! @copydoc ::boost::intrusive::bstree::erase(const KeyType&,KeyTypeKeyCompare)
@@ -657,13 +682,13 @@ class sgtree_impl
 
    #if !defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
    template<class Disposer>
-   iterator erase_and_dispose(iterator i, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase_and_dispose(iterator i, Disposer disposer) BOOST_NOEXCEPT
    {  return this->erase_and_dispose(const_iterator(i), disposer);   }
    #endif
 
    //! @copydoc ::boost::intrusive::bstree::erase_and_dispose(const_iterator,const_iterator,Disposer)
    template<class Disposer>
-   iterator erase_and_dispose(const_iterator b, const_iterator e, Disposer disposer) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE iterator erase_and_dispose(const_iterator b, const_iterator e, Disposer disposer) BOOST_NOEXCEPT
    {  size_type n;   return private_erase(b, e, n, disposer);   }
 
    //! @copydoc ::boost::intrusive::bstree::erase_and_dispose(const key_type &, Disposer)
@@ -705,62 +730,32 @@ class sgtree_impl
 
    #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
    //! @copydoc ::boost::intrusive::bstree::merge_unique
-   template<class T, class ...Options2> void merge_unique(sgtree<T, Options2...> &);
+   template<class T, class ...Options2> void merge_unique(sgtree<T, Options2...> &)
    #else
    template<class Compare2>
    void merge_unique(sgtree_impl
       <ValueTraits, VoidOrKeyOfValue, Compare2, SizeType, FloatingPoint, HeaderHolder> &source)
    #endif
    {
-      node_ptr it   (node_algorithms::begin_node(source.header_ptr()))
-             , itend(node_algorithms::end_node  (source.header_ptr()));
-
-      while(it != itend){
-         node_ptr const p(it);
-         BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || !node_algorithms::unique(p));
-         it = node_algorithms::next_node(it);
-
-         std::size_t max_tree1_size = this->max_tree_size_;
-         std::size_t max_tree2_size = source.get_max_tree_size();
-         if( node_algorithms::transfer_unique
-               ( this->header_ptr(), this->key_node_comp(this->key_comp()), this->size(), max_tree1_size
-               , source.header_ptr(), p, source.size(), max_tree2_size
-               , this->get_h_alpha_func(), this->get_alpha_by_max_size_func()) ){
-            this->max_tree_size_  = (size_type)max_tree1_size;
-            this->sz_traits().increment();
-            source.get_max_tree_size() = (size_type)max_tree2_size;
-            source.sz_traits().decrement();
-         }
-      }
+      if(static_cast<const void*>(&source) == static_cast<const void*>(this))
+         return;
+      tree_type::priv_merge_unique_distinct
+         (*this, source, detail::bool_<tree_type::template merge_in_order<Compare2>::value>());
    }
 
    #if defined(BOOST_INTRUSIVE_DOXYGEN_INVOKED)
    //! @copydoc ::boost::intrusive::bstree::merge_equal
-   template<class T, class ...Options2> void merge_equal(sgtree<T, Options2...> &);
+   template<class T, class ...Options2> void merge_equal(sgtree<T, Options2...> &)
    #else
    template<class Compare2>
    void merge_equal(sgtree_impl
       <ValueTraits, VoidOrKeyOfValue, Compare2, SizeType, FloatingPoint, HeaderHolder> &source)
    #endif
    {
-      node_ptr it   (node_algorithms::begin_node(source.header_ptr()))
-             , itend(node_algorithms::end_node  (source.header_ptr()));
-
-      while(it != itend){
-         node_ptr const p(it);
-         BOOST_INTRUSIVE_SAFE_HOOK_DEFAULT_ASSERT(!safemode_or_autounlink || !node_algorithms::unique(p));
-         it = node_algorithms::next_node(it);
-         std::size_t max_tree1_size = this->max_tree_size_;
-         std::size_t max_tree2_size = source.get_max_tree_size();
-         node_algorithms::transfer_equal
-            ( this->header_ptr(), this->key_node_comp(this->key_comp()), this->size(), max_tree1_size
-            , source.header_ptr(), p, source.size(), max_tree2_size
-            , this->get_h_alpha_func(), this->get_alpha_by_max_size_func());
-         this->max_tree_size_  = (size_type)max_tree1_size;
-         this->sz_traits().increment();
-         source.get_max_tree_size() = (size_type)max_tree2_size;
-         source.sz_traits().decrement();
-      }
+      if(static_cast<const void*>(&source) == static_cast<const void*>(this))
+         return;
+      tree_type::priv_merge_equal_distinct
+         (*this, source, detail::bool_<tree_type::template merge_in_order<Compare2>::value>());
    }
 
    #ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
@@ -889,7 +884,6 @@ class sgtree_impl
 
    friend bool operator>=(const sgtree_impl &x, const sgtree_impl &y);
 
-   friend void swap(sgtree_impl &x, sgtree_impl &y);
 
    #endif   //#ifdef BOOST_INTRUSIVE_DOXYGEN_INVOKED
 
@@ -898,7 +892,7 @@ class sgtree_impl
    //! <b>Throws</b>: Nothing.
    //!
    //! <b>Complexity</b>: Constant.
-   float balance_factor() const BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE float balance_factor() const BOOST_NOEXCEPT
    {  return this->get_alpha_traits().get_alpha(); }
 
    //! <b>Requires</b>: new_alpha must be a value between 0.5 and 1.0
@@ -931,14 +925,14 @@ class sgtree_impl
    iterator private_erase(const_iterator b, const_iterator e, size_type &n, Disposer disposer) BOOST_NOEXCEPT
    {
       for(n = 0; b != e; ++n)
-        this->erase_and_dispose(b++, disposer);
+        b = this->erase_and_dispose(b, disposer);
       return b.unconst();
    }
 
    iterator private_erase(const_iterator b, const_iterator e, size_type &n) BOOST_NOEXCEPT
    {
       for(n = 0; b != e; ++n)
-        this->erase(b++);
+        b = this->erase(b);
       return b.unconst();
    }
    /// @endcond
@@ -1019,11 +1013,11 @@ class sgtree
    //Assert if passed value traits are compatible with the type
    BOOST_INTRUSIVE_STATIC_ASSERT((detail::is_same<typename value_traits::value_type, T>::value));
 
-   inline sgtree()
+   BOOST_INTRUSIVE_FORCEINLINE sgtree()
       :  Base()
    {}
 
-   inline explicit sgtree(const key_compare &cmp, const value_traits &v_traits = value_traits())
+   BOOST_INTRUSIVE_FORCEINLINE explicit sgtree(const key_compare &cmp, const value_traits &v_traits = value_traits())
       :  Base(cmp, v_traits)
    {}
 
@@ -1034,35 +1028,45 @@ class sgtree
       :  Base(unique, b, e, cmp, v_traits)
    {}
 
-   inline sgtree(BOOST_RV_REF(sgtree) x)
+   BOOST_INTRUSIVE_FORCEINLINE sgtree(BOOST_RV_REF(sgtree) x)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_constructible<Base>::value)
       :  Base(BOOST_MOVE_BASE(Base, x))
    {}
 
-   inline sgtree& operator=(BOOST_RV_REF(sgtree) x)
+   BOOST_INTRUSIVE_FORCEINLINE sgtree& operator=(BOOST_RV_REF(sgtree) x)
+   #if !defined(BOOST_INTRUSIVE_MOVE_ASSIGNMENT_SWAPS)
+      BOOST_NOEXCEPT_IF(::boost::move_detail::is_nothrow_move_assignable<Base>::value)
+   #endif
    {  return static_cast<sgtree &>(this->Base::operator=(BOOST_MOVE_BASE(Base, x)));  }
 
+   /// @cond
+   BOOST_INTRUSIVE_FORCEINLINE friend void swap(sgtree &x, sgtree &y)
+      BOOST_NOEXCEPT_IF(BOOST_NOEXCEPT(x.swap(y)))
+   {  x.swap(y);  }
+   /// @endcond
+
    template <class Cloner, class Disposer>
-   inline void clone_from(const sgtree &src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(const sgtree &src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(src, cloner, disposer);  }
 
    template <class Cloner, class Disposer>
-   inline void clone_from(BOOST_RV_REF(sgtree) src, Cloner cloner, Disposer disposer)
+   BOOST_INTRUSIVE_FORCEINLINE void clone_from(BOOST_RV_REF(sgtree) src, Cloner cloner, Disposer disposer)
    {  Base::clone_from(BOOST_MOVE_BASE(Base, src), cloner, disposer);  }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static sgtree &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static sgtree &container_from_end_iterator(iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<sgtree &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const sgtree &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const sgtree &container_from_end_iterator(const_iterator end_iterator) BOOST_NOEXCEPT
    {  return static_cast<const sgtree &>(Base::container_from_end_iterator(end_iterator));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static sgtree &container_from_iterator(iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static sgtree &container_from_iterator(iterator it) BOOST_NOEXCEPT
    {  return static_cast<sgtree &>(Base::container_from_iterator(it));   }
 
    BOOST_INTRUSIVE_NO_DANGLING
-   inline static const sgtree &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
+   BOOST_INTRUSIVE_FORCEINLINE static const sgtree &container_from_iterator(const_iterator it) BOOST_NOEXCEPT
    {  return static_cast<const sgtree &>(Base::container_from_iterator(it));   }
 };
 

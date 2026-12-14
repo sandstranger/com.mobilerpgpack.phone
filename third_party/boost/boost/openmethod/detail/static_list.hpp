@@ -1,4 +1,4 @@
-// Copyright (c) 2018-2025 Jean-Louis Leroy
+// Copyright (c) 2017-2026 Jean-Louis Leroy
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -6,8 +6,10 @@
 #ifndef BOOST_OPENMETHOD_DETAIL_STATIC_LIST_HPP
 #define BOOST_OPENMETHOD_DETAIL_STATIC_LIST_HPP
 
-#include <algorithm>
 #include <boost/assert.hpp>
+
+#include <cstddef>
+#include <iterator>
 
 namespace boost::openmethod {
 
@@ -41,6 +43,7 @@ class static_list {
         if (!first) {
             first = &node;
             node.prev_ptr = &node;
+
             return;
         }
 
@@ -63,17 +66,20 @@ class static_list {
         if (&node == last) {
             if (&node == first) {
                 first = nullptr;
+
                 return;
             }
 
             first->prev_ptr = prev;
             prev->next_ptr = nullptr;
+
             return;
         }
 
         if (&node == first) {
             first = next;
             first->prev_ptr = last;
+
             return;
         }
 
@@ -116,12 +122,14 @@ class static_list {
         auto operator++() -> iterator& {
             BOOST_ASSERT(ptr);
             ptr = ptr->next_ptr;
+
             return *this;
         }
 
         auto operator++(int) -> iterator {
             auto tmp = *this;
             ++(*this);
+
             return tmp;
         }
 
@@ -168,22 +176,24 @@ class static_list {
         auto operator++() -> const_iterator& {
             BOOST_ASSERT(ptr);
             ptr = ptr->next_ptr;
+
             return *this;
         }
 
         auto operator++(int) -> const_iterator {
             auto tmp = *this;
             ++(*this);
+
             return tmp;
         }
 
-        friend auto
-        operator==(const const_iterator& a, const const_iterator& b) -> bool {
+        friend auto operator==(const const_iterator& a, const const_iterator& b)
+            -> bool {
             return a.ptr == b.ptr;
         }
 
-        friend auto
-        operator!=(const const_iterator& a, const const_iterator& b) -> bool {
+        friend auto operator!=(const const_iterator& a, const const_iterator& b)
+            -> bool {
             return a.ptr != b.ptr;
         }
 

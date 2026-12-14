@@ -1,4 +1,4 @@
-// Copyright (c) 2018-2025 Jean-Louis Leroy
+// Copyright (c) 2017-2026 Jean-Louis Leroy
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -10,12 +10,16 @@
 #include <boost/openmethod/detail/ostdstream.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
+#include <iterator>
+#include <limits>
 #include <map>
-#include <memory>
 #include <numeric>
-#include <string>
+#include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -23,6 +27,9 @@
 
 #include <boost/assert.hpp>
 #include <boost/dynamic_bitset.hpp>
+#include <boost/mp11/algorithm.hpp>
+#include <boost/mp11/integral.hpp>
+#include <boost/mp11/list.hpp>
 
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -59,6 +66,179 @@ struct aggregate_reports<mp11::mp_list<Reports...>, mp11::mp_list<>, Void> {
     struct type : Reports... {};
 };
 
+// Policy initialization helpers
+
+#ifdef BOOST_MSVC
+#if BOOST_MSVC > 1951
+#pragma message(                                                               \
+    "boost/openmethod: this MSVC version is newer than 19.51, the last "       \
+    "one confirmed to need the has_initialize/has_finalize SFINAE "            \
+    "workaround below (wrong instantiation of the enclosing "                  \
+    "boost::openmethod::initialize/finalize function templates during "        \
+    "member-call SFINAE). Check whether this compiler still has the bug; "     \
+    "if not, both workarounds (and this macro) can be removed.")
+#endif
+// `initialize` and `finalize` are also enclosing-namespace
+// boost::openmethod::initialize/finalize function templates, so probing them
+// with a call expression (the generic BOOST_OPENMETHOD_DETAIL_HAS_STATIC_FN
+// form) is unsafe here: while evaluating decltype(T::FN(...)) for a T that
+// has no such member, MSVC (19.44 and later, still present in 19.51) wrongly
+// instantiates the body of the enclosing function template (for its auto
+// return type), which re-enters this probe with new types - unbounded
+// recursion. 19.44 stops with C1202/C7752; 19.51 exhausts all memory
+// (C1060) instead. Take the address of a specialization instead: it only
+// involves T's members.
+#define BOOST_OPENMETHOD_DETAIL_HAS_STATIC_FN_MSVC_SAFE(FN)                    \
+    template<typename, class, class...>                                        \
+    struct BOOST_PP_CAT(has_, BOOST_PP_CAT(FN, _aux)) : std::false_type {};    \
+    template<class T, class... Args>                                           \
+    struct BOOST_PP_CAT(has_, BOOST_PP_CAT(FN, _aux))<                         \
+        std::void_t<decltype(&T::template FN<std::decay_t<Args>...>)>, T,      \
+        Args...> : std::true_type {};                                          \
+    template<class T, class... Args>                                           \
+    constexpr bool BOOST_PP_CAT(has_, FN) =                                    \
+        BOOST_PP_CAT(has_, BOOST_PP_CAT(FN, _aux))<void, T, Args...>::value
+#else
+#define BOOST_OPENMETHOD_DETAIL_HAS_STATIC_FN_MSVC_SAFE(FN)                    \
+    BOOST_OPENMETHOD_DETAIL_HAS_STATIC_FN(FN)
+#endif
+
+BOOST_OPENMETHOD_DETAIL_HAS_STATIC_FN_MSVC_SAFE(initialize);
+
+// Call initialize on a single policy if it has the function
+template<typename Policy, typename Registry, typename Context, typename Options>
+void initialize_policy(const Context& ctx, const Options& options) {
+    using PolicyFn = typename Policy::template fn<Registry>;
+    if constexpr (has_initialize<PolicyFn, const Context&, const Options&>) {
+        PolicyFn::initialize(ctx, options);
+    }
+}
+
+template<typename Registry, typename Policies = typename Registry::policy_list>
+struct initialize_policies;
+
+template<typename Registry, typename... Policies>
+struct initialize_policies<Registry, mp11::mp_list<Policies...>> {
+    template<typename Context, typename Options>
+    static void fn(const Context& ctx, const Options& options) {
+        // Policies are initialized in `policy_list` order (left to right). A
+        // policy that depends on another policy having been initialized (e.g.
+        // vptr_vector reading a type_hash policy's state) must therefore appear
+        // *after* its dependency in the list. finalize() runs in reverse order.
+        (initialize_policy<Policies, Registry>(ctx, options), ...);
+    }
+};
+
+// Selects the policies whose state the transaction has to save: those that
+// have a `state`, *and* whose `initialize` will actually be called for this
+// Context and Options - the same test initialize_policy makes, so the two
+// cannot disagree about which policies run.
+template<class Context, class Options>
+struct policy_state_is_volatile_q {
+    template<class PolicyFn>
+    using fn = mp11::mp_bool<
+        has_policy_state<PolicyFn>::value &&
+        has_initialize<PolicyFn, const Context&, const Options&>>;
+};
+
+// Saves the policies' states on construction, and puts them back on
+// destruction unless commit() was called - so a policy's `initialize` that
+// throws, after itself or another policy has already written to shared
+// state, leaves the registry as it was. The registry's mutable state is one
+// variable, registry_state<Registry>::st. Its other members need no saving:
+// initialize() only reads the class and method lists, and write_global_data()
+// replaces dispatch_data at commit time only, after which nothing can throw -
+// on rollback it still holds the previous tables, which the classes'
+// static_vptrs point into. (That is also why a copy could not stand in for
+// it: it would be another buffer.)
+//
+// Only the states of the policies that are about to be initialized are saved.
+// Copying the `policies` tuple whole is simpler, but it is not harmless: a
+// state that no `initialize` touches is not derived data this call is about to
+// replace, it is configuration the caller owns. The error handler is the case
+// that bites - it is *called* from inside the window, by design
+// (fast_perfect_hash reports a search failure through it), so a handler that
+// disarms itself with set() before throwing would have that undone on the way
+// out. Saving wide also forces every policy state in the registry to be
+// copyable, including those of policies that have no `initialize` at all -
+// which rules out the std::ostringstream an `output` policy written to the
+// documented state pattern naturally holds - and copies each of them, vectors
+// and all, on every successful initialize().
+template<class Registry, class Context, class Options>
+class registry_state_transaction {
+    using policy_fns = mp11::mp_transform_q<
+        policy_fn_q<Registry>, typename Registry::policy_list>;
+    using saved_states = mp11::mp_transform<
+        policy_state_t,
+        mp11::mp_filter_q<
+            policy_state_is_volatile_q<Context, Options>, policy_fns>>;
+    using saved_type = mp11::mp_apply<detail::tuple, saved_states>;
+
+    static_assert(
+        mp11::mp_all_of<saved_states, std::is_copy_assignable>::value,
+        "the `state` of a policy that defines `initialize` must be copyable: "
+        "initialize() saves it, and puts it back if a policy throws");
+
+    // The restore runs from the destructor, while an exception is in flight,
+    // and a destructor is noexcept by default: a move-assignment that threw
+    // there would call std::terminate, destroying the very error the
+    // transaction exists to let through. It is not a theoretical shape - a
+    // state holding a std::map with a stateful, non-always-equal allocator
+    // degrades to an element-wise move that allocates, and `vptr_map<MapFn>`
+    // lets a caller supply exactly that. Refuse it here, where the message can
+    // say why, rather than terminate at run time in the one configuration no
+    // test covers.
+    static_assert(
+        mp11::mp_all_of<saved_states, std::is_nothrow_move_assignable>::value,
+        "the `state` of a policy that defines `initialize` must be nothrow "
+        "move-assignable: initialize() puts it back from a destructor, while "
+        "an exception is in flight, where throwing would terminate");
+
+    // Element-wise: `saved` holds a subset of the registry's tuple.
+    template<class Tuple>
+    struct each;
+
+    template<class... States>
+    struct each<detail::tuple<States...>> {
+        static void save(detail::tuple<States...>& to) {
+            using namespace detail;
+
+            (..., (get<States>(to) = get<States>(Registry::state().policies)));
+        }
+
+        static void restore(detail::tuple<States...>& from) {
+            using namespace detail;
+
+            (...,
+                (get<States>(Registry::state().policies) =
+                        std::move(get<States>(from))));
+        }
+    };
+
+  public:
+    registry_state_transaction() {
+        each<saved_type>::save(saved);
+    }
+
+    ~registry_state_transaction() {
+        if (!committed) {
+            each<saved_type>::restore(saved);
+        }
+    }
+
+    registry_state_transaction(const registry_state_transaction&) = delete;
+    auto operator=(const registry_state_transaction&)
+        -> registry_state_transaction& = delete;
+
+    void commit() {
+        committed = true;
+    }
+
+  private:
+    saved_type saved;
+    bool committed = false;
+};
+
 inline void merge_into(boost::dynamic_bitset<>& a, boost::dynamic_bitset<>& b) {
     if (b.size() < a.size()) {
         b.resize(a.size());
@@ -79,6 +259,11 @@ inline void set_bit(boost::dynamic_bitset<>& mask, std::size_t bit) {
     mask[bit] = true;
 }
 
+inline auto is_free(
+    const boost::dynamic_bitset<>& unavailable, std::size_t slot) -> bool {
+    return slot >= unavailable.size() || !unavailable[slot];
+}
+
 struct generic_compiler {
 
     struct method;
@@ -93,36 +278,47 @@ struct generic_compiler {
     };
 
     struct class_ {
-        bool is_abstract = false;
-        std::vector<type_id> type_ids;
+        std::vector<detail::class_info*> ci;
+        // What the records declared, before the closure is computed; emptied by
+        // calculate_transitive_bases.
+        std::vector<class_*> declared_bases;
         std::vector<class_*> transitive_bases;
         std::vector<class_*> direct_bases;
         std::vector<class_*> direct_derived;
         std::unordered_set<class_*> transitive_derived;
         std::vector<parameter> used_by_vp;
+        // The slots occupied in this class's v-table: those of every parameter
+        // allocated so far on the class or on any of its ancestors. Grows only
+        // through `set_bit` and `merge_into`, so `size()` is one past the
+        // highest slot.
         boost::dynamic_bitset<> used_slots;
-        boost::dynamic_bitset<> reserved_slots;
         std::size_t first_slot = 0;
         std::size_t mark = 0; // temporary mark to detect cycles
+        bool transitive_bases_done = false;
         std::vector<vtbl_entry> vtbl;
-        vptr_type* static_vptr;
+        // The v-table pointer initialize() is about to install for the class.
+        // Staged here by write_global_data(), where the policies read it (see
+        // class_view); written to the class_infos' static_vptr only once
+        // everything that can fail has succeeded.
+        vptr_type vptr = nullptr;
 
         auto is_base_of(class_* other) const -> bool {
             return transitive_derived.find(other) != transitive_derived.end();
         }
 
-        auto vptr() const -> const vptr_type& {
-            return *static_vptr;
-        }
-
-        auto type_id_begin() const {
-            return type_ids.begin();
-        }
-
-        auto type_id_end() const {
-            return type_ids.end();
+        auto is_abstract() const -> bool {
+            return ci[0]->is_abstract;
         }
     };
+
+    struct slot_choice {
+        std::size_t slot, cost;
+    };
+
+    template<class Classes>
+    static auto pick_slot(
+        const Classes& cone, const boost::dynamic_bitset<>& unavailable)
+        -> slot_choice;
 
     struct overrider {
         detail::overrider_info* info = nullptr;
@@ -153,7 +349,12 @@ struct generic_compiler {
     static void accumulate(const method_report& partial, report& total);
 
     struct method {
-        detail::method_info* info;
+        std::size_t index;
+        // All method_info instances for this logical method, one per module
+        // that instantiated the method's `fn`. `info` is one of these. Used to
+        // propagate slots_strides to every copy after the dispatch table is
+        // built.
+        std::vector<detail::method_info*> infos;
         std::vector<class_*> vp;
         class_* covariant_return_type = nullptr;
         std::vector<overrider> overriders;
@@ -173,8 +374,10 @@ struct generic_compiler {
 
     const method* operator[](const detail::method_info& info) const {
         auto iter = std::find_if(
-            methods.begin(), methods.end(),
-            [&info](const method& m) { return m.info == &info; });
+            methods.begin(), methods.end(), [&info](const method& m) {
+                return std::find(m.infos.begin(), m.infos.end(), &info) !=
+                    m.infos.end();
+            });
 
         if (iter != methods.end()) {
             return &*iter;
@@ -185,18 +388,197 @@ struct generic_compiler {
 
     std::deque<class_> classes;
 
+    // What a policy's `initialize` sees for each class (the InitializeClass
+    // blueprint): the type ids of one class_info, and the v-table pointer
+    // that initialize() is about to install for the class. `vptr()` is the
+    // value staged in the class_, not what the class_info's static_vptr
+    // holds - that is still the previous v-table, and stays so until every
+    // policy has succeeded. `static_vptr()` is the address that will receive
+    // it, for the policies that store pointers to v-table pointers
+    // (indirect_vptr): the one thing here that is stable across
+    // re-initializations.
+    struct class_view {
+        const detail::class_info* ci;
+        const class_* cls;
+
+        auto type_id_begin() const {
+            return ci->type_id_begin();
+        }
+
+        auto type_id_end() const {
+            return ci->type_id_end();
+        }
+
+        auto vptr() const -> vptr_type {
+            return cls->vptr;
+        }
+
+        auto static_vptr() const -> const vptr_type* {
+            return ci->static_vptr;
+        }
+    };
+
+    class const_class_iterator {
+      public:
+        // The view is made on the fly, so `operator->` has nothing to point
+        // at; it returns one of these, which points at the view it carries.
+        // The proxy lives until the end of the full expression, which is as
+        // long as a policy needs it: `vptr()` and `static_vptr()` return
+        // values.
+        struct arrow_proxy {
+            class_view view;
+
+            auto operator->() const -> const class_view* {
+                return &view;
+            }
+        };
+
+        // Input, not forward: `reference` is `class_view`, a prvalue made on
+        // the fly, so two iterators at the same position hand out views at
+        // different addresses. That fails the forward-iterator requirement
+        // that `reference` be a real reference - libstdc++ says so outright
+        // under _GLIBCXX_CONCEPT_CHECKS - and the multipass guarantee with it.
+        // Everything a policy needs (`++`, `!=`, `*`, `std::distance`) is an
+        // input-iterator operation.
+        using iterator_category = std::input_iterator_tag;
+        using value_type = class_view;
+        using difference_type = std::ptrdiff_t;
+        using pointer = arrow_proxy;
+        using reference = class_view;
+
+        const_class_iterator() = default;
+
+        const_class_iterator(
+            std::deque<class_>::const_iterator class_iter,
+            std::deque<class_>::const_iterator class_end) :
+            class_iter_(class_iter), class_end_(class_end) {
+            if (class_iter_ != class_end_) {
+                ci_iter_ = class_iter_->ci.begin();
+                advance_to_valid();
+            }
+        }
+        auto operator*() const -> class_view {
+            return {*ci_iter_, &*class_iter_};
+        }
+
+        auto operator->() const -> arrow_proxy {
+            return {**this};
+        }
+
+        auto operator++() -> const_class_iterator& {
+            ++ci_iter_;
+            advance_to_valid();
+
+            return *this;
+        }
+
+        auto operator++(int) -> const_class_iterator {
+            const_class_iterator tmp = *this;
+            ++(*this);
+
+            return tmp;
+        }
+
+        auto operator==(const const_class_iterator& other) const -> bool {
+            if (class_iter_ != other.class_iter_) {
+                return false;
+            }
+            if (class_iter_ == class_end_) {
+                return true;
+            }
+
+            return ci_iter_ == other.ci_iter_;
+        }
+
+        auto operator!=(const const_class_iterator& other) const -> bool {
+            return !(*this == other);
+        }
+
+      private:
+        void advance_to_valid() {
+            while (
+                class_iter_ != class_end_ &&
+                ci_iter_ == class_iter_->ci.end()) {
+                ++class_iter_;
+                if (class_iter_ != class_end_) {
+                    ci_iter_ = class_iter_->ci.begin();
+                }
+            }
+        }
+
+        std::deque<class_>::const_iterator class_iter_;
+        std::deque<class_>::const_iterator class_end_;
+        std::vector<detail::class_info*>::const_iterator ci_iter_;
+    };
+
     auto classes_begin() const {
-        return classes.begin();
+        return const_class_iterator(classes.begin(), classes.end());
     }
 
     auto classes_end() const {
-        return classes.end();
+        return const_class_iterator(classes.end(), classes.end());
     }
 
-    std::vector<method> methods;
+    std::deque<method> methods;
     std::size_t class_mark = 0;
     bool compilation_done = false;
 };
+
+// Choose the slot for a new parameter of a class. `cone` holds the class and
+// every class deriving from it; `unavailable` is the union of their
+// `used_slots`. The cost of a slot is the number of entries it adds to the
+// cone's v-tables: none inside a v-table's range (a hole gets filled), one per
+// slot of growth beyond either end, one for a class that has no v-table yet.
+// The cheapest free slot wins, the lowest on ties.
+//
+// Each v-table contributes a cost that is flat inside its range and grows by
+// one per slot away from it, so the sum is swept from slot 0 upwards: moving
+// to the next slot adds one per range already ended and removes one per range
+// not yet started.
+template<class Classes>
+auto generic_compiler::pick_slot(
+    const Classes& cone, const boost::dynamic_bitset<>& unavailable)
+    -> slot_choice {
+    // Slot `slots` is beyond every v-table, hence always free.
+    const auto slots = unavailable.size();
+    std::vector<std::size_t> starting_at(slots), ending_at(slots);
+    std::size_t ranges = 0, cost = 0;
+
+    for (auto cls : cone) {
+        const auto& used = cls->used_slots;
+
+        if (used.empty()) {
+            // A one-entry v-table, wherever the slot lands.
+            ++cost;
+            continue;
+        }
+
+        auto first = used.find_first();
+        BOOST_ASSERT(first != boost::dynamic_bitset<>::npos);
+        BOOST_ASSERT(used.size() <= slots);
+        ++starting_at[first];
+        ++ending_at[used.size() - 1];
+        ++ranges;
+        cost += first; // the distance from slot 0
+    }
+
+    slot_choice best{0, std::numeric_limits<std::size_t>::max()};
+    std::size_t started = 0, ended = 0;
+
+    for (std::size_t slot = 0;; ++slot) {
+        if (is_free(unavailable, slot) && cost < best.cost) {
+            best = {slot, cost};
+        }
+
+        if (slot == slots) {
+            return best;
+        }
+
+        started += starting_at[slot];
+        ended += ending_at[slot];
+        cost = cost + ended - (ranges - started);
+    }
+}
 
 template<class Compiler>
 struct trace_stream {
@@ -207,7 +589,7 @@ struct trace_stream {
         if constexpr (Compiler::has_trace) {
             if (on) {
                 for (std::size_t i = 0; i < indentation_level; ++i) {
-                    Compiler::Registry::output::os << "  ";
+                    Compiler::Registry::output::stream() << "  ";
                 }
             }
         }
@@ -219,8 +601,8 @@ struct trace_stream {
         trace_stream& trace;
         int by;
 
-        explicit indent(trace_stream& trace, int by = 2)
-            : trace(trace), by(by) {
+        explicit indent(trace_stream& trace, int by = 2) :
+            trace(trace), by(by) {
             trace.indentation_level += by;
         }
 
@@ -233,8 +615,8 @@ struct trace_stream {
 struct rflush {
     std::size_t width;
     std::size_t value;
-    explicit rflush(std::size_t width, std::size_t value)
-        : width(width), value(value) {
+    explicit rflush(std::size_t width, std::size_t value) :
+        width(width), value(value) {
     }
 };
 
@@ -248,7 +630,7 @@ template<class Compiler>
 auto operator<<(trace_stream<Compiler>& tr, const generic_compiler::class_& cls)
     -> trace_stream<Compiler>& {
     if constexpr (Compiler::has_trace) {
-        tr << type_name(cls.type_ids[0]);
+        tr << type_name(cls.ci[0]->type);
     }
 
     return tr;
@@ -276,8 +658,8 @@ auto operator<<(
 struct spec_name {
     spec_name(
         const detail::generic_compiler::method& method,
-        const detail::generic_compiler::overrider* def)
-        : method(method), def(def) {
+        const detail::generic_compiler::overrider* def) :
+        method(method), def(def) {
     }
     const detail::generic_compiler::method& method;
     const detail::generic_compiler::overrider* def;
@@ -298,7 +680,20 @@ auto operator<<(trace_stream<Compiler>& tr, const spec_name& sn)
 }
 
 template<typename Iterator>
-struct range;
+struct range {
+    range(Iterator first, Iterator last) : first(first), last(last) {
+    }
+
+    Iterator first, last;
+
+    auto begin() const -> Iterator {
+        return first;
+    }
+
+    auto end() const -> Iterator {
+        return last;
+    }
+};
 
 template<class Compiler, typename T, typename F>
 auto write_range(trace_stream<Compiler>& tr, range<T> range, F fn) -> auto& {
@@ -322,9 +717,10 @@ template<class Compiler, typename T>
 auto operator<<(trace_stream<Compiler>& tr, const T& value) -> auto& {
     if constexpr (Compiler::has_trace) {
         if (tr.on) {
-            Compiler::Registry::output::os << value;
+            Compiler::Registry::output::stream() << value;
         }
     }
+
     return tr;
 }
 
@@ -360,7 +756,7 @@ auto operator<<(trace_stream<Compiler>& tr, const boost::dynamic_bitset<>& bits)
             auto i = bits.size();
             while (i != 0) {
                 --i;
-                Compiler::Registry::output::os << bits[i];
+                Compiler::Registry::output::stream() << bits[i];
             }
         }
     }
@@ -409,24 +805,27 @@ struct registry<Policies...>::compiler : detail::generic_compiler {
     void install_global_tables();
 
     void augment_classes();
-    void collect_transitive_bases(class_* cls, class_* base);
+    void calculate_transitive_bases(class_& cls);
     void calculate_transitive_derived(class_& cls);
     void augment_methods();
     void assign_slots();
     void assign_tree_slots(class_& cls, std::size_t base_slot);
-    void assign_lattice_slots(class_& cls);
+    void assign_slots(class_& cls);
     void build_dispatch_tables();
     void build_dispatch_table(
         method& m, std::size_t dim,
         std::vector<group_map>::const_iterator group, const bitvec& candidates,
         bool concrete);
     void write_global_data();
+    void commit_global_data(
+        std::vector<detail::word>& new_dispatch_data) noexcept;
     void print(const method_report& report) const;
+    void print_slots();
     static void select_dominant_overriders(
         std::vector<overrider*>& dominants, std::size_t& pick,
         std::size_t& remaining);
-    static auto
-    is_more_specific(const overrider* a, const overrider* b) -> bool;
+    static auto is_more_specific(const overrider* a, const overrider* b)
+        -> bool;
     static auto is_base(const overrider* a, const overrider* b) -> bool;
 
     std::tuple<Options...> options;
@@ -449,10 +848,22 @@ void registry<Policies...>::compiler<Options...>::install_global_tables() {
         abort();
     }
 
-    write_global_data();
-
+    // Report before installing, not after. Everything printed here is
+    // compiler-local - the report gathered during compile(), the slot
+    // assignment, the class lattices - so none of it needs the new tables to
+    // be in place; and all of it can throw, through the user-supplied `output`
+    // policy, or out of the containers print_slots() builds. Run after
+    // write_global_data() it would throw past the commit, leaving the new
+    // tables installed while initialize() never reaches
+    // `st.initialized = true` - a state the exception-safety contract does not
+    // describe, and one that makes the next call abort with `not_initialized`
+    // under runtime_checks. Before it, a throw is just another failure the
+    // transaction rolls back.
     print(report);
+    print_slots();
     ++tr << "Finished\n";
+
+    write_global_data();
 }
 
 template<class... Policies>
@@ -471,9 +882,20 @@ auto registry<Policies...>::compiler<Options...>::compile() {
 template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::initialize() {
+    // Clear the flag up front, and set it only once everything has succeeded.
+    // A run that throws leaves the dispatch state exactly as the call found it
+    // (see write_global_data()) - which is not the same as a working one: if a
+    // finalize() came in between, what the call found was already torn down,
+    // the classes' static_vptrs still set and the dispatch data cleared.
+    // Either way it is not marked initialized:
+    // those tables do not reflect the registrations that prompted the call,
+    // and after a dlclose (the documented re-initialize flow) they may point
+    // into unloaded code, so require_initialized() must keep refusing to
+    // dispatch until an initialize() succeeds.
+    registry<Policies...>::static_::st.initialized = false;
     compile();
     install_global_tables();
-    registry<Policies...>::initialized = true;
+    registry<Policies...>::static_::st.initialized = true;
 }
 
 #ifdef _MSC_VER
@@ -502,8 +924,8 @@ struct msvc_tuple_get<false, T> {
 
 template<class... Policies>
 template<class... Options>
-registry<Policies...>::compiler<Options...>::compiler(Options... opts)
-    : options(opts...) {
+registry<Policies...>::compiler<Options...>::compiler(Options... opts) :
+    options(opts...) {
     if constexpr (has_trace) {
 #ifdef _MSC_VER
         tr.on = detail::msvc_tuple_get<has_trace, trace>::fn(options).on;
@@ -516,18 +938,41 @@ registry<Policies...>::compiler<Options...>::compiler(Options... opts)
 
 template<class... Policies>
 template<class... Options>
-void registry<Policies...>::compiler<Options...>::collect_transitive_bases(
-    class_* cls, class_* base) {
-    if (base->mark == class_mark) {
+void registry<Policies...>::compiler<Options...>::calculate_transitive_bases(
+    class_& cls) {
+    if (cls.transitive_bases_done) {
         return;
     }
 
-    cls->transitive_bases.push_back(base);
-    base->mark = class_mark;
+    // Set before recursing. Inheritance cannot cycle, so this only guards
+    // against a malformed set of records.
+    cls.transitive_bases_done = true;
 
-    for (auto base_base : base->transitive_bases) {
-        collect_transitive_bases(cls, base_base);
+    // Complete every declared base first, so that merging them below sees
+    // their full closure. Recursing bumps `class_mark`, hence the fresh mark
+    // afterwards.
+    for (auto base : cls.declared_bases) {
+        calculate_transitive_bases(*base);
     }
+
+    auto mark = ++class_mark;
+
+    for (auto base : cls.declared_bases) {
+        if (base->mark != mark) {
+            base->mark = mark;
+            cls.transitive_bases.push_back(base);
+        }
+
+        for (auto base_base : base->transitive_bases) {
+            if (base_base->mark != mark) {
+                base_base->mark = mark;
+                cls.transitive_bases.push_back(base_base);
+            }
+        }
+    }
+
+    cls.declared_bases.clear();
+    cls.declared_bases.shrink_to_fit();
 }
 
 template<class... Policies>
@@ -542,7 +987,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
         // The standard does not guarantee that there is exactly one
         // type_info object per class. However, it guarantees that the
         // type_index for a class has a unique value.
-        for (auto& cr : registry::classes) {
+        for (auto& cr : registry::static_::st.classes) {
             if constexpr (has_deferred_static_rtti) {
                 static_cast<deferred_class_info&>(cr).resolve_type_ids();
             }
@@ -550,21 +995,39 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
             {
                 indent _(tr);
                 ++tr << type_name(cr.type) << ": "
-                     << range{cr.first_base, cr.last_base} << "\n";
+                     << range{cr.first_base, cr.last_base}
+                     << ", type = " << cr.type << ", &vptr = " << cr.static_vptr
+                     << "\n";
             }
 
             auto& rtc = class_map[rtti::type_index(cr.type)];
 
             if (rtc == nullptr) {
                 rtc = &classes.emplace_back();
-                rtc->is_abstract = cr.is_abstract;
-                rtc->static_vptr = cr.static_vptr;
             }
 
-            if (std::find(
-                    rtc->type_ids.begin(), rtc->type_ids.end(), cr.type) ==
-                rtc->type_ids.end()) {
-                rtc->type_ids.push_back(cr.type);
+            // Retain one class_info per (type, static_vptr) pair, not per
+            // type. Under hidden visibility a class' type_id can unify
+            // across modules while Registry::static_vptr<Class> does not
+            // (each module has its own COMDAT copy), so the shared class
+            // list legitimately holds several class_info entries for the
+            // same class. write_global_data() patches every retained
+            // entry's static_vptr; dropping the extras on type alone would
+            // leave other modules' static_vptr null. Two entries are true
+            // duplicates only when writing through either has the same
+            // effect.
+            bool duplicate = false;
+
+            for (auto ci : rtc->ci) {
+                if (rtti::type_index(ci->type) == rtti::type_index(cr.type) &&
+                    ci->static_vptr == cr.static_vptr) {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (!duplicate) {
+                rtc->ci.push_back(&cr);
             }
         }
     }
@@ -572,7 +1035,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
     // All known classes now have exactly one associated class_* in the
     // map. Collect the bases.
 
-    for (auto& cr : registry::classes) {
+    for (auto& cr : registry::static_::st.classes) {
         auto rtc = class_map[rtti::type_index(cr.type)];
 
         for (auto& base : range{cr.first_base, cr.last_base}) {
@@ -592,29 +1055,21 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
             if (rtc != rtb) {
                 // At compile time we collected the class as its own
                 // improper base, as per std::is_base_of. Eliminate that.
-                ++class_mark;
-                collect_transitive_bases(rtc, rtb);
+                rtc->declared_bases.push_back(rtb);
             }
         }
     }
 
-    // At this point bases may contain duplicates, and also indirect
-    // bases. Clean that up.
-
-    std::size_t mark = ++class_mark;
+    // `declared_bases` now holds whatever the records said - direct bases,
+    // ancestors, or a mixture, with duplicates. Turn that into the transitive
+    // closure. This is done here rather than while reading the records because
+    // a record's bases are only as informative as the records already seen: a
+    // class registered before its own bases would otherwise be left with a
+    // short list. That matters beyond `transitive_bases` itself, because the
+    // direct-base derivation below sorts on its size.
 
     for (auto& rtc : classes) {
-        decltype(rtc.transitive_bases) bases;
-        mark = ++class_mark;
-
-        for (auto rtb : rtc.transitive_bases) {
-            if (rtb->mark != mark) {
-                bases.push_back(rtb);
-                rtb->mark = mark;
-            }
-        }
-
-        rtc.transitive_bases.swap(bases);
+        calculate_transitive_bases(rtc);
     }
 
     for (auto& rtc : classes) {
@@ -625,7 +1080,7 @@ void registry<Policies...>::compiler<Options...>::augment_classes() {
             [](auto a, auto b) {
                 return a->transitive_bases.size() > b->transitive_bases.size();
             });
-        mark = ++class_mark;
+        auto mark = ++class_mark;
 
         // Collect the direct base classes. The first base is certainly a
         // direct one. Remove *its* bases from the candidates, by marking
@@ -701,31 +1156,73 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
     using namespace policies;
     using namespace detail;
 
-    methods.resize(registry::methods.size());
+    // Resolve deferred type ids first so consolidation keys are correct.
+    // Overriders must be resolved here too (not only in the per-overrider
+    // loop below) because the cross-module overrider dedup key uses their
+    // type ids.
+    if constexpr (has_deferred_static_rtti) {
+        for (auto& meth_info : registry::static_::st.methods) {
+            static_cast<deferred_method_info&>(meth_info).resolve_type_ids();
+            for (auto& spec : meth_info.overriders) {
+                static_cast<deferred_overrider_info&>(spec).resolve_type_ids();
+            }
+        }
+    }
+
+    // Group method copies across modules (DLL boundaries) by type_index.
+    // The "local" entry is the first one we encounter — the method_info that
+    // lives in the module performing initialize(). It owns the compiler's
+    // working state for that method; the others get their slots_strides
+    // copied from it later.
+    std::map<type_index_type, method*> method_map;
+
+    for (auto& info : registry::static_::st.methods) {
+        auto key = rtti::type_index(info.method_type_id);
+        auto [iter, inserted] = method_map.try_emplace(key, nullptr);
+
+        if (inserted) {
+            methods.emplace_back();
+            iter->second = &methods.back();
+        }
+
+        iter->second->infos.push_back(&info);
+    }
+
+    std::size_t method_index = 0;
 
     ++tr << "Methods:\n";
     indent _(tr);
 
-    auto meth_iter = methods.begin();
-
-    for (auto& meth_info : registry::methods) {
-        if constexpr (has_deferred_static_rtti) {
-            static_cast<deferred_method_info&>(meth_info).resolve_type_ids();
+    for (auto& method : methods) {
+        method.index = method_index++;
+        auto first_info = method.infos[0];
+        BOOST_ASSERT(first_info);
+        // Every info in method.infos was grouped here because it shares the
+        // same method_type_id (see method_map above). Under a well-behaved
+        // RTTI policy that key is injective per method, so all of them
+        // describe the very same method and must agree on arity. A custom
+        // RTTI policy that returns a shared sentinel id for unregistered
+        // types (e.g. a fixed value for every non-polymorphic type) can
+        // break that assumption and silently merge distinct methods; catch
+        // it here instead of corrupting slots_strides downstream.
+        for (auto info : method.infos) {
+            (void)info; // unused when BOOST_ASSERT compiles out (NDEBUG)
+            BOOST_ASSERT(info->arity() == first_info->arity());
         }
+        method.vp.reserve(first_info->arity());
+        method.slots.resize(first_info->arity());
 
-        ++tr << type_name(meth_info.method_type_id) << " "
-             << range{meth_info.vp_begin, meth_info.vp_end} << "\n";
-
+        ++tr << type_name(first_info->method_type_id) << " "
+             << range{first_info->vp_begin, first_info->vp_end} << "\n";
         indent _(tr);
 
-        meth_iter->info = &meth_info;
-        meth_iter->vp.reserve(meth_info.arity());
-        meth_iter->slots.resize(meth_info.arity());
-
+        // Build the virtual-parameter classes once, from the local
+        // method_info. All copies describe the same method, so any one of them
+        // yields the same vp list.
         {
             std::size_t param_index = 0;
 
-            for (auto ti : range{meth_info.vp_begin, meth_info.vp_end}) {
+            for (auto ti : range{first_info->vp_begin, first_info->vp_end}) {
                 auto class_ = class_map[rtti::type_index(ti)];
                 if (!class_) {
                     ++tr << "unknown class " << ti << "(" << type_name(ti)
@@ -740,52 +1237,118 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                     abort();
                 }
 
-                meth_iter->vp.push_back(class_);
+                method.vp.push_back(class_);
+                ++param_index;
             }
         }
 
-        if (rtti::type_index(meth_info.return_type_id) !=
+        if (rtti::type_index(first_info->return_type_id) !=
             rtti::type_index(rtti::template static_type<void>())) {
             auto covariant_return_iter =
-                class_map.find(rtti::type_index(meth_info.return_type_id));
+                class_map.find(rtti::type_index(first_info->return_type_id));
 
             if (covariant_return_iter != class_map.end()) {
-                meth_iter->covariant_return_type =
-                    covariant_return_iter->second;
+                method.covariant_return_type = covariant_return_iter->second;
+            }
+        }
+
+        // Collect overriders from every module copy of this method, deduping
+        // by *logical* identity rather than pointer identity - but only for
+        // overriders declared inline_. The same overrider, defined in a
+        // header and registered by two or more state-sharing modules (e.g.
+        // an exe and a DLL), appears once per module as a distinct
+        // overrider_info object - different address, and a different `pf`
+        // (each module compiles its own copy of the function) - but they
+        // share the same function type id and the same virtual-parameter
+        // type ids. Keeping every copy would make each dispatch cell they
+        // fill ambiguous, because is_more_specific() reports "not more
+        // specific" both ways for identical vp lists.
+        //
+        // A NON-inline overrider with the same signature must never be
+        // merged, even if it happens to match: BOOST_OPENMETHOD_OVERRIDE
+        // (non-inline) keys one explicit specialization per signature, so
+        // writing it twice in one translation unit is a redefinition error,
+        // and defining it identically in more than one TU (as required for
+        // it to appear "duplicated" in the first place) is an ODR violation
+        // for a non-inline function - i.e. the situation this dedup exists
+        // to handle can only arise legitimately for `inline` overriders (see
+        // BOOST_OPENMETHOD_INLINE_OVERRIDE, which is the only thing that
+        // sets overrider_info::inline_ = true). Two DIFFERENT overriders
+        // sharing a signature (e.g. registered directly via
+        // method<...>::override<Fn1> and method<...>::override<Fn2>, both
+        // non-inline by default) are always genuinely distinct and must
+        // remain ambiguous.
+        std::vector<detail::overrider_info*> all_specs;
+        std::size_t module_index = 0;
+
+        for (auto info : method.infos) {
+            indent _(tr);
+            ++tr << "module " << module_index++ << "\n";
+
+            for (auto& spec : info->overriders) {
+                auto same = [&](const detail::overrider_info* kept) {
+                    if (!kept->inline_ || !spec.inline_) {
+                        return false;
+                    }
+
+                    if (rtti::type_index(kept->type) !=
+                        rtti::type_index(spec.type)) {
+                        return false;
+                    }
+
+                    // Same function type id: confirm the virtual-parameter
+                    // signatures match too, so two genuinely different
+                    // overriders that happen to share a function type id are
+                    // never merged.
+                    auto a = kept->vp_begin, ae = kept->vp_end,
+                         b = spec.vp_begin;
+
+                    for (; a != ae; ++a, ++b) {
+                        if (rtti::type_index(*a) != rtti::type_index(*b)) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                };
+
+                if (std::none_of(all_specs.begin(), all_specs.end(), same)) {
+                    all_specs.push_back(&spec);
+                }
             }
         }
 
         // initialize the function pointer in the synthetic not_implemented
         // overrider
-        const auto method_index = meth_iter - methods.begin();
-        auto spec_size = meth_info.overriders.size();
-        meth_iter->not_implemented.pf = meth_iter->info->not_implemented;
-        meth_iter->not_implemented.method_index = method_index;
-        meth_iter->not_implemented.spec_index = spec_size;
-        meth_iter->ambiguous.pf = meth_iter->info->ambiguous;
-        meth_iter->ambiguous.method_index = method_index;
-        meth_iter->ambiguous.spec_index = spec_size + 1;
+        auto spec_size = all_specs.size();
+        method.not_implemented.pf = first_info->not_implemented;
+        method.not_implemented.method_index = method.index;
+        method.not_implemented.spec_index = spec_size;
+        method.ambiguous.pf = first_info->ambiguous;
+        method.ambiguous.method_index = method.index;
+        method.ambiguous.spec_index = spec_size + 1;
 
-        meth_iter->overriders.resize(spec_size);
-        auto spec_iter = meth_iter->overriders.begin();
+        method.overriders.resize(spec_size);
+        auto spec_iter = method.overriders.begin();
 
-        for (auto& overrider_info : meth_info.overriders) {
+        for (auto overrider_info : all_specs) {
             if constexpr (has_deferred_static_rtti) {
-                static_cast<deferred_overrider_info&>(overrider_info)
+                static_cast<deferred_overrider_info&>(*overrider_info)
                     .resolve_type_ids();
             }
 
-            spec_iter->method_index = method_index;
-            spec_iter->spec_index = spec_iter - meth_iter->overriders.begin();
+            spec_iter->method_index = method.index;
+            spec_iter->spec_index = spec_iter - method.overriders.begin();
 
-            ++tr << type_name(overrider_info.type) << " (" << overrider_info.pf
-                 << ")\n";
-            spec_iter->info = &overrider_info;
-            spec_iter->vp.reserve(meth_info.arity());
+            ++tr << type_name(overrider_info->type) << " ("
+                 << overrider_info->pf << ")\n";
+            spec_iter->info = overrider_info;
+            spec_iter->vp.reserve(first_info->arity());
             std::size_t param_index = 0;
 
-            for (auto type :
-                 range{overrider_info.vp_begin, overrider_info.vp_end}) {
+            for (
+                auto type :
+                range{overrider_info->vp_begin, overrider_info->vp_end}) {
                 indent _(tr);
                 auto class_ = class_map[rtti::type_index(type)];
 
@@ -806,16 +1369,16 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
                 spec_iter->vp.push_back(class_);
             }
 
-            if (meth_iter->covariant_return_type) {
+            if (method.covariant_return_type) {
                 auto covariant_return_iter = class_map.find(
-                    rtti::type_index(overrider_info.return_type));
+                    rtti::type_index(overrider_info->return_type));
 
                 if (covariant_return_iter != class_map.end()) {
                     spec_iter->covariant_return_type =
                         covariant_return_iter->second;
                 } else {
                     missing_class error;
-                    error.type = overrider_info.return_type;
+                    error.type = overrider_info->return_type;
 
                     if constexpr (has_error_handler) {
                         error_handler::error(error);
@@ -827,8 +1390,6 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
 
             ++spec_iter;
         }
-
-        ++meth_iter;
     }
 
     for (auto& method : methods) {
@@ -842,8 +1403,8 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
 
                 if (!vp->is_base_of(overrider.vp[param_index])) {
                     missing_base error;
-                    error.base = overrider.vp[param_index]->type_ids[0];
-                    error.derived = vp->type_ids[0];
+                    error.base = vp->ci[0]->type;
+                    error.derived = overrider.vp[param_index]->ci[0]->type;
 
                     if constexpr (has_error_handler) {
                         error_handler::error(error);
@@ -858,6 +1419,14 @@ void registry<Policies...>::compiler<Options...>::augment_methods() {
     }
 }
 
+// Slot allocation. The scheme follows the remarks Steven Watanabe made on the
+// previous allocator, recorded in issue #19: pull the slots a class may not
+// take from the classes deriving from it, instead of pushing reservations up
+// to the bases of its derived classes; propagate a single bit after an
+// assignment, not whole bit sets; allocate bases before derived classes; and
+// place a slot next to, or inside a hole of, the ranges already allocated,
+// rather than at the lowest free number. SLOT_ALLOCATION.md gives the full
+// account, and the measurements against the previous allocator.
 template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::assign_slots() {
@@ -866,41 +1435,80 @@ void registry<Policies...>::compiler<Options...>::assign_slots() {
     {
         indent _(tr);
 
+        // A root whose cone holds no class with more than one direct base
+        // heads a tree, disjoint from every other cone: a class in two cones
+        // would have two direct bases somewhere above it. Trees are the common
+        // case, and the cheap one: a class's slots follow its parent's, and
+        // every v-table is dense from slot 0, in one walk down the tree. The
+        // general algorithm below would produce the same layout at a higher
+        // cost; the classes of a tree are marked so that it skips them.
         ++class_mark;
 
         for (auto& cls : classes) {
-            if (cls.direct_bases.size() == 0) {
-                if (std::find_if(
-                        cls.transitive_derived.begin(),
-                        cls.transitive_derived.end(), [](auto cls) {
-                            return cls->direct_bases.size() > 1;
-                        }) == cls.transitive_derived.end()) {
-                    indent _(tr);
-                    assign_tree_slots(cls, 0);
-                } else {
-                    assign_lattice_slots(cls);
-                }
+            if (cls.direct_bases.empty() &&
+                std::none_of(
+                    cls.transitive_derived.begin(),
+                    cls.transitive_derived.end(), [](const class_* derived) {
+                        return derived->direct_bases.size() > 1;
+                    })) {
+                assign_tree_slots(cls, 0);
             }
+        }
+
+        // The other classes form lattices. Allocate first the classes whose
+        // slot must fit into the most v-tables, while those are still alike:
+        // the wider a class's cone, the more it costs to find a slot free in
+        // all of it once they have grown apart. A base's cone strictly
+        // includes its derived classes' cones, so this also puts bases before
+        // derived classes. Between unrelated classes with cones of the same
+        // size, the deeper one goes first: it has an inherited range to extend
+        // and fewer options. The order of registration decides only what is
+        // left.
+        std::vector<class_*> order;
+
+        for (auto& cls : classes) {
+            if (cls.mark != class_mark) {
+                order.push_back(&cls);
+            }
+        }
+
+        std::stable_sort(
+            order.begin(), order.end(), [](const class_* a, const class_* b) {
+                if (a->transitive_derived.size() !=
+                    b->transitive_derived.size()) {
+                    return a->transitive_derived.size() >
+                        b->transitive_derived.size();
+                }
+
+                return a->transitive_bases.size() > b->transitive_bases.size();
+            });
+
+        for (auto cls : order) {
+            assign_slots(*cls);
         }
     }
 
-    ++tr << "Allocating MI v-tables...\n";
+    ++tr << "Allocating v-tables...\n";
 
     {
         indent _(tr);
 
         for (auto& cls : classes) {
             if (cls.used_slots.empty()) {
-                // not involved in multiple inheritance
+                // Either a class of a tree, whose v-table assign_tree_slots
+                // sized, or a class with no slot in it or its ancestors, which
+                // has no v-table.
                 continue;
             }
 
-            auto first_slot = cls.used_slots.find_first();
-            cls.first_slot =
-                first_slot == boost::dynamic_bitset<>::npos ? 0u : first_slot;
+            // Leading unused slots are not stored: the v-table starts at the
+            // first slot in use, and the class's v-table pointer is offset
+            // back by as much.
+            cls.first_slot = cls.used_slots.find_first();
+            BOOST_ASSERT(cls.first_slot != boost::dynamic_bitset<>::npos);
             cls.vtbl.resize(cls.used_slots.size() - cls.first_slot);
             ++tr << cls << " vtbl: " << cls.first_slot << "-"
-                 << cls.used_slots.size() << " slots " << cls.used_slots
+                 << (cls.used_slots.size() - 1) << " slots " << cls.used_slots
                  << "\n";
         }
     }
@@ -910,99 +1518,61 @@ template<class... Policies>
 template<class... Options>
 void registry<Policies...>::compiler<Options...>::assign_tree_slots(
     class_& cls, std::size_t base_slot) {
-    auto next_slot = base_slot;
     using namespace detail;
 
+    cls.mark = class_mark;
+    auto next_slot = base_slot;
+
     for (const auto& mp : cls.used_by_vp) {
-        ++tr << " in " << cls << " for "
-             << type_name(mp.method->info->method_type_id) << " parameter "
-             << mp.param << ": " << next_slot << "\n";
+        ++tr << "in " << cls << " for "
+             << type_name(mp.method->infos[0]->method_type_id) << " parameter "
+             << mp.param << ": slot " << next_slot << "\n";
         mp.method->slots[mp.param] = next_slot++;
     }
 
+    // `used_slots` stays empty: the v-table is sized here, and nothing in a
+    // lattice ever looks at a class of a tree.
     cls.first_slot = 0;
     cls.vtbl.resize(next_slot);
 
-    for (auto pd : cls.direct_derived) {
-        assign_tree_slots(*pd, next_slot);
+    for (auto derived : cls.direct_derived) {
+        assign_tree_slots(*derived, next_slot);
     }
 }
 
 template<class... Policies>
 template<class... Options>
-void registry<Policies...>::compiler<Options...>::assign_lattice_slots(
-    class_& cls) {
+void registry<Policies...>::compiler<Options...>::assign_slots(class_& cls) {
     using namespace detail;
 
-    if (cls.mark == class_mark) {
+    if (cls.used_by_vp.empty()) {
         return;
     }
 
-    cls.mark = class_mark;
+    // A slot is off limits if any class deriving from `cls` - itself included -
+    // already has it in its v-table. That is exactly the set of slots that
+    // would collide: two parameters conflict when some class inherits both,
+    // and that class is in the cone of each. Nothing else needs tracking, and
+    // the order in which classes are allocated cannot affect correctness.
+    boost::dynamic_bitset<> unavailable;
 
-    if (!cls.used_by_vp.empty()) {
-        for (const auto& mp : cls.used_by_vp) {
-            ++tr << " in " << cls << " for "
-                 << type_name(mp.method->info->method_type_id) << " parameter "
-                 << mp.param << "\n";
-
-            indent _(tr);
-
-            ++tr << "reserved slots: " << cls.reserved_slots
-                 << " used slots: " << cls.used_slots << "\n";
-
-            auto unavailable_slots = cls.used_slots;
-            detail::merge_into(cls.reserved_slots, unavailable_slots);
-
-            ++tr << "unavailable slots: " << unavailable_slots << "\n";
-
-            std::size_t slot = 0;
-
-            for (; slot < unavailable_slots.size(); ++slot) {
-                if (!unavailable_slots[slot]) {
-                    break;
-                }
-            }
-
-            ++tr << "first available slot: " << slot << "\n";
-
-            mp.method->slots[mp.param] = slot;
-            detail::set_bit(cls.used_slots, slot);
-            detail::set_bit(cls.reserved_slots, slot);
-
-            {
-                ++tr << "reserve slots " << cls.used_slots << " in:\n";
-                indent _(tr);
-
-                for (auto base : cls.transitive_bases) {
-                    ++tr << *base << "\n";
-                    detail::merge_into(cls.used_slots, base->reserved_slots);
-                }
-            }
-
-            {
-                ++tr << "assign slots " << cls.used_slots << " in:\n";
-                indent _(tr);
-
-                for (auto covariant : cls.transitive_derived) {
-                    if (&cls != covariant) {
-                        ++tr << *covariant << "\n";
-                        detail::merge_into(
-                            cls.used_slots, covariant->used_slots);
-
-                        for (auto base : covariant->transitive_bases) {
-                            ++tr << *base << "\n";
-                            detail::merge_into(
-                                cls.used_slots, base->reserved_slots);
-                        }
-                    }
-                }
-            }
-        }
+    for (auto derived : cls.transitive_derived) {
+        merge_into(derived->used_slots, unavailable);
     }
 
-    for (auto pd : cls.direct_derived) {
-        assign_lattice_slots(*pd);
+    for (const auto& mp : cls.used_by_vp) {
+        auto choice = pick_slot(cls.transitive_derived, unavailable);
+        ++tr << "in " << cls << " for "
+             << type_name(mp.method->infos[0]->method_type_id) << " parameter "
+             << mp.param << ": slot " << choice.slot << ", cost " << choice.cost
+             << ", unavailable " << unavailable << "\n";
+        mp.method->slots[mp.param] = choice.slot;
+        set_bit(unavailable, choice.slot);
+
+        // One bit, to the whole cone: `cls` is in it.
+        for (auto derived : cls.transitive_derived) {
+            set_bit(derived->used_slots, choice.slot);
+        }
     }
 }
 
@@ -1012,8 +1582,9 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
     using namespace detail;
 
     for (auto& m : methods) {
+        auto first_info = m.infos[0];
         ++tr << "Building dispatch table for "
-             << type_name(m.info->method_type_id) << "\n";
+             << type_name(first_info->method_type_id) << "\n";
         indent _(tr);
 
         auto dims = m.arity();
@@ -1052,7 +1623,7 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
                     auto& group = dim_group[mask];
                     group.classes.push_back(covariant_class);
                     group.has_concrete_classes = group.has_concrete_classes ||
-                        !covariant_class->is_abstract;
+                        !covariant_class->is_abstract();
 
                     ++tr << "-> mask: " << mask << "\n";
                 }
@@ -1083,9 +1654,9 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_tables() {
 
                 for (auto cls : group.classes) {
                     indent _(tr);
-                    ++tr << type_name(cls->type_ids[0]) << "\n";
+                    ++tr << type_name(cls->ci[0]->type) << "\n";
                     auto& entry = cls->vtbl[m.slots[dim] - cls->first_slot];
-                    entry.method_index = &m - &methods[0];
+                    entry.method_index = m.index;
                     entry.vp_index = dim;
                     entry.group_index = group_num;
                 }
@@ -1152,7 +1723,7 @@ void registry<Policies...>::compiler<Options...>::build_dispatch_table(
                  << "\n";
             indent _(tr);
             for (auto cls : range{group.classes.begin(), group.classes.end()}) {
-                ++tr << type_name(cls->type_ids[0]) << "\n";
+                ++tr << type_name(cls->ci[0]->type) << "\n";
             }
         }
 
@@ -1295,6 +1866,18 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
     using namespace policies;
     using namespace detail;
 
+    // Three steps: stage, initialize the policies, commit. Everything that
+    // can fail happens in the first two, and neither writes anything shared
+    // except the policies' own states, which the transaction restores on
+    // failure: the dispatch data is built in a local vector, and each class'
+    // v-table pointer is staged in its class_, where the policies read it.
+    // Only then are the shared locations patched - the method_infos' slots
+    // and strides, the overriders' `next`, the class_infos' static_vptr - and
+    // the dispatch data swapped in, by commit_global_data(), which is
+    // `noexcept`. If a policy throws, the registry still holds the dispatch
+    // state it had on entry - whatever that was - rather than pointers into a
+    // vector that unwinding has just freed.
+
     auto dispatch_data_size = std::accumulate(
         methods.begin(), methods.end(), std::size_t(0),
         [](std::size_t sum, const method& m) {
@@ -1313,18 +1896,13 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
     ++tr << "Initializing multi-method dispatch tables at " << gv_iter << "\n";
 
     for (auto& m : methods) {
-        if (m.info->arity() == 1) {
-            // Uni-methods just need an index in the method table.
-            m.info->slots_strides_ptr[0] = m.slots[0];
-        } else {
-            auto strides_iter = std::copy(
-                m.slots.begin(), m.slots.end(), m.info->slots_strides_ptr);
-            std::copy(m.strides.begin(), m.strides.end(), strides_iter);
-
+        // Uni-methods just need an index in the method table, written at
+        // commit time along with the multi-methods' slots and strides.
+        if (m.infos[0]->arity() > 1) {
             if constexpr (has_trace) {
                 ++tr << rflush(4, dispatch_data_size) << " " << " method #"
                      << m.dispatch_table[0]->method_index << " "
-                     << type_name(m.info->method_type_id) << "\n";
+                     << type_name(m.infos[0]->method_type_id) << "\n";
                 indent _(tr);
 
                 for (auto& entry : m.dispatch_table) {
@@ -1341,11 +1919,13 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
         }
     }
 
-    ++tr << "Setting 'next' pointers\n";
+    ++tr << "'next' pointers\n";
 
     for (auto& m : methods) {
+        auto first_info = m.infos[0];
         indent _(tr);
-        ++tr << "method #" << " " << type_name(m.info->method_type_id) << "\n";
+        ++tr << "method #" << " " << type_name(first_info->method_type_id)
+             << "\n";
 
         for (auto& overrider : m.overriders) {
             if (overrider.next) {
@@ -1354,8 +1934,6 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
 
                 tr << "#" << overrider.next->spec_index << " "
                    << spec_name(m, overrider.next);
-                *overrider.info->next =
-                    reinterpret_cast<void (*)()>(overrider.next->pf);
             } else {
                 tr << "none";
             }
@@ -1367,7 +1945,7 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
     ++tr << "Initializing v-tables at " << gv_iter << "\n";
 
     for (auto& cls : classes) {
-        *cls.static_vptr = gv_iter - cls.first_slot;
+        cls.vptr = gv_iter - cls.first_slot;
 
         ++tr << rflush(4, gv_iter - gv_first) << " " << gv_iter << " vtbl for "
              << cls << " slots " << cls.first_slot << "-"
@@ -1382,7 +1960,7 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
                 auto spec = method.dispatch_table[entry.group_index];
                 tr << "spec #" << spec->spec_index << "\n";
                 indent _(tr);
-                ++tr << type_name(method.info->method_type_id) << "\n";
+                ++tr << type_name(method.infos[0]->method_type_id) << "\n";
                 ++tr << spec_name(method, spec);
                 BOOST_ASSERT(gv_iter + 1 <= gv_last);
                 *gv_iter++ = spec->pf;
@@ -1390,7 +1968,7 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
                 tr << "vp #" << entry.vp_index << " group #"
                    << entry.group_index << "\n";
                 indent _2(tr);
-                ++tr << type_name(method.info->method_type_id);
+                ++tr << type_name(method.infos[0]->method_type_id);
                 BOOST_ASSERT(gv_iter + 1 <= gv_last);
 
                 if (entry.vp_index == 0) {
@@ -1407,11 +1985,71 @@ void registry<Policies...>::compiler<Options...>::write_global_data() {
 
     ++tr << rflush(4, dispatch_data_size) << " " << gv_iter << " end\n";
 
-    if constexpr (has_vptr) {
-        vptr::initialize(*this, options);
+    detail::registry_state_transaction<
+        registry, compiler, std::tuple<Options...>>
+        transaction;
+    detail::initialize_policies<registry>::fn(*this, options);
+
+    // Last statement that can throw: the trace goes through the `output`
+    // policy, which is user-supplied. After the commit it would be the very
+    // bug this arrangement exists to prevent - the policies keeping the
+    // v-table pointers they just read from `new_dispatch_data`, which
+    // unwinding frees.
+    ++tr << "Installing\n";
+
+    transaction.commit();
+    commit_global_data(new_dispatch_data);
+}
+
+// The commit point. Called once every step that can fail has succeeded, and
+// `noexcept` so that a throwing statement added here terminates loudly
+// instead of leaving the policies pointing into `new_dispatch_data`, which
+// the caller destroys on the way out.
+template<class... Policies>
+template<class... Options>
+void registry<Policies...>::compiler<Options...>::commit_global_data(
+    std::vector<detail::word>& new_dispatch_data) noexcept {
+    for (auto& m : methods) {
+        auto first_info = m.infos[0];
+
+        if (first_info->arity() == 1) {
+            first_info->slots_strides_ptr[0] = m.slots[0];
+        } else {
+            auto strides_iter = std::copy(
+                m.slots.begin(), m.slots.end(), first_info->slots_strides_ptr);
+            std::copy(m.strides.begin(), m.strides.end(), strides_iter);
+        }
+
+        // Propagate slots_strides values from the local method_info to all
+        // other module copies of the same method. Each module's `fn` has its
+        // own slots_strides[] array; dispatch reads it directly, so every
+        // copy must hold the same values.
+        auto count = 2 * first_info->arity() - 1;
+
+        for (auto copy : m.infos) {
+            if (copy != first_info) {
+                std::copy(
+                    first_info->slots_strides_ptr,
+                    first_info->slots_strides_ptr + count,
+                    copy->slots_strides_ptr);
+            }
+        }
+
+        for (auto& overrider : m.overriders) {
+            if (overrider.next) {
+                *overrider.info->next =
+                    reinterpret_cast<void (*)()>(overrider.next->pf);
+            }
+        }
     }
 
-    new_dispatch_data.swap(dispatch_data);
+    for (auto& cls : classes) {
+        for (auto& ci : cls.ci) {
+            *ci->static_vptr = cls.vptr;
+        }
+    }
+
+    new_dispatch_data.swap(static_::st.dispatch_data);
 }
 
 template<class... Policies>
@@ -1463,10 +2101,9 @@ void registry<Policies...>::compiler<Options...>::select_dominant_overriders(
                         if (candidates[i]->covariant_return_type->is_base_of(
                                 candidates[j]->covariant_return_type)) {
                             candidates[i] = nullptr;
-                        } else if (candidates[j]
-                                       ->covariant_return_type->is_base_of(
-                                           candidates[i]
-                                               ->covariant_return_type)) {
+                        } else if (
+                            candidates[j]->covariant_return_type->is_base_of(
+                                candidates[i]->covariant_return_type)) {
                             candidates[j] = nullptr;
                         }
                     }
@@ -1542,11 +2179,123 @@ void registry<Policies...>::compiler<Options...>::print(
        << " ambiguous\n";
 }
 
+template<class... Policies>
+template<class... Options>
+void registry<Policies...>::compiler<Options...>::print_slots() {
+    if constexpr (has_trace) {
+        if (!tr.on) {
+            return;
+        }
+
+        using namespace detail;
+
+        // Slot numbering is scoped to a connected component of the class
+        // graph, so partition the classes into components first. A component
+        // is identified by the classes in it that have no direct bases; there
+        // is more than one only in presence of multiple inheritance.
+        std::unordered_map<const class_*, std::size_t> component;
+        std::size_t component_count = 0;
+
+        for (auto& seed : classes) {
+            if (component.find(&seed) != component.end()) {
+                continue;
+            }
+
+            auto id = component_count++;
+            component[&seed] = id;
+            std::vector<class_*> todo{&seed};
+
+            while (!todo.empty()) {
+                auto cls = todo.back();
+                todo.pop_back();
+
+                for (
+                    auto neighbors :
+                    {&cls->direct_bases, &cls->direct_derived}) {
+                    for (auto next : *neighbors) {
+                        if (component.emplace(next, id).second) {
+                            todo.push_back(next);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Collect the members in 'classes' order, for a deterministic trace.
+        std::vector<std::vector<class_*>> lattices(component_count);
+
+        for (auto& cls : classes) {
+            lattices[component[&cls]].push_back(&cls);
+        }
+
+        ++tr << "Used slots:\n";
+        indent _(tr);
+
+        for (auto& lattice : lattices) {
+            std::vector<class_*> roots;
+
+            for (auto cls : lattice) {
+                if (cls->direct_bases.empty()) {
+                    roots.push_back(cls);
+                }
+            }
+
+            ++tr << roots << "\n";
+            indent _2(tr);
+
+            struct entry {
+                std::size_t slot;
+                class_* cls;
+                parameter mp;
+            };
+
+            std::vector<entry> slots;
+
+            for (auto cls : lattice) {
+                for (const auto& mp : cls->used_by_vp) {
+                    slots.push_back({mp.method->slots[mp.param], cls, mp});
+                }
+            }
+
+            std::stable_sort(
+                slots.begin(), slots.end(),
+                [](const entry& a, const entry& b) { return a.slot < b.slot; });
+
+            ++tr << "slots:\n";
+
+            {
+                indent _3(tr);
+
+                for (const auto& e : slots) {
+                    ++tr << e.slot << ": in " << *e.cls << " for "
+                         << type_name(e.mp.method->infos[0]->method_type_id)
+                         << " parameter " << e.mp.param << "\n";
+                }
+            }
+
+            ++tr << "v-tables:\n";
+
+            {
+                indent _3(tr);
+
+                for (auto cls : lattice) {
+                    if (cls->vtbl.empty()) {
+                        continue;
+                    }
+
+                    ++tr << *cls << " slots " << cls->first_slot << "-"
+                         << (cls->first_slot + cls->vtbl.size() - 1) << "\n";
+                }
+            }
+        }
+    }
+}
+
 //! Initialize a registry.
 //!
 //! Initialize the @ref registry passed as an explicit function template
 //! argument, or @ref default_registry if the registry is not specified. The
-//! default can be changed by defining {{BOOST_OPENMETHOD_DEFAULT_REGISTRY}}.
+//! default can be changed by defining @ref BOOST_OPENMETHOD_DEFAULT_REGISTRY.
 //! Option objects can be passed to change the behavior of the function.
 //! Currently two options exist:
 //! @li @ref trace Enable tracing of the initialization process.
@@ -1560,16 +2309,23 @@ void registry<Policies...>::compiler<Options...>::print(
 //! The function returns an object of an unspecified type that contains a
 //! `report` member, itself an object of an unspecified type, thatcontains the
 //! following members:
-//! @li `std::size_t cells`: The number of cells in all multi-method dispatch
+//! @li @c std::size_t @c cells: The number of cells in all multi-method dispatch
 //! tables.
-//! @li `std::size_t not_implemented`: The number of multi-method dispatch tables that
+//! @li @c std::size_t @c not_implemented: The number of multi-method dispatch tables that
 //! contain at least one not implemented entry.
-//! @li `std::size_t ambiguous`: The number of multi-method dispatch tables that contain at
+//! @li @c std::size_t @c ambiguous: The number of multi-method dispatch tables that contain at
 //! least one ambiguous entry.
 //!
 //! @note
 //! A translation unit that calls `initialize` must include the
 //! `<boost/openmethod/initialize.hpp>` header.
+//!
+//! @note
+//! Each policy's `initialize` is called in the order the policies appear in the
+//! registry's `policy_list` (left to right). If a policy depends on another
+//! policy having been initialized first, the dependency must appear *earlier*
+//! in the list; ensuring this is the user's responsibility. @ref finalize
+//! finalizes the policies in the reverse order.
 //!
 //! @tparam Registry The registry to initialize.
 //! @tparam Options... Zero or more option types, deduced from the function
@@ -1579,9 +2335,33 @@ void registry<Policies...>::compiler<Options...>::print(
 //!
 //! @par Errors
 //!
-//! @li @ref missing_class: A class used in a virtual parameter was not
+//! @li @ref missing_class. A class used in a virtual parameter was not
 //! registered.
 //! @li The registry's policies may report additional errors.
+//!
+//! @par Thread safety
+//!
+//! `initialize` writes to the registry's state, and performs no
+//! synchronization. It must not overlap with a method call, or with the
+//! construction of a `virtual_ptr`, in another thread; nor may two threads
+//! initialize the same registry at the same time. Any number of threads may
+//! dispatch concurrently once it has returned.
+//!
+//! @par Exception safety
+//!
+//! If `initialize` throws - because a policy's `initialize` does, or an
+//! allocation fails - the registry keeps the dispatch state it had before the
+//! call: no static v-table pointer, `next` pointer, dispatch table or policy
+//! state is modified. The registry is nonetheless marked as not initialized,
+//! since that state does not reflect the current registrations; `initialize`
+//! must be called again, successfully, before any method is called.
+//!
+//! Only the policies that define `initialize` have their `state` saved and
+//! restored, so only those states have to be copyable. A state that no
+//! `initialize` writes to is configuration, not derived data, and is left
+//! alone: an @ref error_handler policy is *called* during `initialize`, and a
+//! handler that changes the configuration - installing a different handler
+//! with `set`, say - keeps that change whether the call succeeds or throws.
 //!
 //! @par Example
 //!
@@ -1590,24 +2370,10 @@ void registry<Policies...>::compiler<Options...>::print(
 //! the program again after setting environment variable
 //! `BOOST_OPENMETHOD_TRACE` to `1` to troubleshoot.
 //!
-//! @code
-//! #include <iostream>
+//! include:initialize.cpp#report
 //!
-//! #include <boost/openmethod.hpp>
-//! #include <boost/openmethod/initialize.hpp>
-//!
-//! int main() {
-//!     namespace bom = boost::openmethod;
-//!     auto report = bom::initialize(bom::trace::from_env()).report;
-//!
-//!     if (report.not_implemented != 0 || report.ambiguous != 0) {
-//!         std::cerr << "missing overriders or ambiguous methods\n";
-//!         return 1;
-//!     }
-//!
-//!     // ...
-//! }
-//! @endcode
+//! @see [Methods and Overriders](xref:ROOT:basics.adoc)
+//! @see [Shared Libraries](xref:ROOT:shared_libraries.adoc)
 template<class Registry = BOOST_OPENMETHOD_DEFAULT_REGISTRY, class... Options>
 inline auto initialize(Options&&... options) {
     if (detail::odr_check<Registry>::count > 1) {
@@ -1630,45 +2396,66 @@ inline auto initialize(Options&&... options) {
 
 namespace detail {
 
-template<typename, class Policy, class... Options>
-struct has_finalize_aux : std::false_type {};
+// See the BOOST_OPENMETHOD_DETAIL_HAS_STATIC_FN_MSVC_SAFE definition near
+// has_initialize, above, for why this needs the MSVC-safe form too.
+BOOST_OPENMETHOD_DETAIL_HAS_STATIC_FN_MSVC_SAFE(finalize);
 
-template<class Policy, class... Options>
-struct has_finalize_aux<
-    std::void_t<decltype(Policy::finalize(
-        std::declval<std::tuple<Options...>>()))>,
-    Policy, Options...> : std::true_type {};
+// Call finalize on a single policy if it has the function. Mirror of
+// initialize_policy.
+template<typename Policy, typename Registry, typename Options>
+void finalize_policy(const Options& options) {
+    using PolicyFn = typename Policy::template fn<Registry>;
+    if constexpr (has_finalize<PolicyFn, const Options&>) {
+        PolicyFn::finalize(options);
+    }
+}
+
+// Policies are finalized in the reverse of `policy_list` order — the mirror of
+// initialize_policies — so a policy is torn down before the ones it depends on.
+template<
+    typename Registry,
+    typename Policies = mp11::mp_reverse<typename Registry::policy_list>>
+struct finalize_policies;
+
+template<typename Registry, typename... Policies>
+struct finalize_policies<Registry, mp11::mp_list<Policies...>> {
+    template<typename Options>
+    static void fn(const Options& options) {
+        (finalize_policy<Policies, Registry>(options), ...);
+    }
+};
 
 } // namespace detail
 
 template<class... Policies>
 template<class... Options>
 auto registry<Policies...>::finalize(Options... opts) -> void {
-    std::tuple<Options...> options(opts...); // gcc-8 doesn't like CTAD here
-    mp11::mp_for_each<policy_list>([&options](auto policy) {
-        using fn = typename decltype(policy)::template fn<registry>;
-        if constexpr (detail::has_finalize_aux<void, fn, Options...>::value) {
-            fn::finalize(options);
-        }
-    });
-
-    dispatch_data.clear();
-    initialized = false;
+    std::tuple<Options...> options(opts...);
+    detail::finalize_policies<registry>::fn(options);
+    static_::st.dispatch_data.clear();
+    static_::st.initialized = false;
 }
 
 //! Release resources held by registry.
 //!
 //! `finalize` may be called to release any resources allocated by
-//! @ref registry::initialize.
+//! @ref boost::openmethod::initialize.
 //!
 //! @note
 //! A translation unit that contains a call to `finalize` must include the
 //! `<boost/openmethod/initialize.hpp>` header.
 //!
+//! @note
+//! Each policy's `finalize` is called in the reverse of the registry's
+//! `policy_list` order, the mirror of @ref initialize, so a policy is finalized
+//! before the policies it depends on.
+//!
 //! @tparam Registry The registry to finalize.
 //! @tparam Options... Zero or more option types, deduced from the function
 //! arguments.
 //! @param options Zero or more option objects.
+//!
+//! @see [Shared Libraries](xref:ROOT:shared_libraries.adoc)
 template<class Registry = BOOST_OPENMETHOD_DEFAULT_REGISTRY, class... Options>
 inline auto finalize(Options&&... opts) -> void {
     Registry::finalize(std::forward<Options>(opts)...);

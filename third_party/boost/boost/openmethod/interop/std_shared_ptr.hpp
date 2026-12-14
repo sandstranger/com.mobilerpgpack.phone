@@ -1,4 +1,4 @@
-// Copyright (c) 2018-2025 Jean-Louis Leroy
+// Copyright (c) 2017-2026 Jean-Louis Leroy
 // Distributed under the Boost Software License, Version 1.0.
 // See accompanying file LICENSE_1_0.txt
 // or copy at http://www.boost.org/LICENSE_1_0.txt)
@@ -8,6 +8,8 @@
 
 #include <boost/openmethod/core.hpp>
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 namespace boost::openmethod {
 namespace detail {
@@ -33,8 +35,8 @@ struct shared_ptr_cast_traits<std::shared_ptr<T>&&> {
 };
 
 template<typename T, class Registry>
-struct validate_method_parameter<std::shared_ptr<T>&, Registry, void>
-    : std::false_type {
+struct validate_method_parameter<std::shared_ptr<T>&, Registry, void> :
+    std::false_type {
     static_assert(
         false_t<T>,
         "std::shared_ptr cannot be passed by non-const lvalue reference");
@@ -42,8 +44,8 @@ struct validate_method_parameter<std::shared_ptr<T>&, Registry, void>
 
 template<typename T, class Registry>
 struct validate_method_parameter<
-    virtual_ptr<std::shared_ptr<T>, Registry>&, Registry, void>
-    : std::false_type {
+    virtual_ptr<std::shared_ptr<T>, Registry>&, Registry, void> :
+    std::false_type {
     static_assert(
         false_t<T>,
         "std::shared_ptr cannot be passed by non-const lvalue reference");
@@ -53,8 +55,13 @@ struct validate_method_parameter<
 
 //! Specialize virtual_traits for std::shared_ptr by value.
 //!
+//! @par Example
+//! include:smart_pointers.cpp#classes;shared_by_value
+//!
 //! @tparam Class A class type, possibly cv-qualified.
 //! @tparam Registry A @ref registry.
+//!
+//! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
 template<typename Class, class Registry>
 struct virtual_traits<std::shared_ptr<Class>, Registry> {
     //! Rebind to a different element type.
@@ -86,8 +93,8 @@ struct virtual_traits<std::shared_ptr<Class>, Registry> {
     static auto cast(const std::shared_ptr<Class>& obj) -> decltype(auto) {
         using namespace boost::openmethod::detail;
 
-        if constexpr (requires_dynamic_cast<
-                          Class*, typename Derived::element_type*>) {
+        if constexpr (
+            requires_dynamic_cast<Class*, typename Derived::element_type*>) {
             return std::dynamic_pointer_cast<
                 typename shared_ptr_cast_traits<Derived>::virtual_type>(obj);
         } else {
@@ -115,8 +122,9 @@ struct virtual_traits<std::shared_ptr<Class>, Registry> {
     static auto cast(std::shared_ptr<Class>&& obj) -> decltype(auto) {
         using namespace boost::openmethod::detail;
 
-        if constexpr (requires_dynamic_cast<
-                          Class*, decltype(std::declval<Derived>().get())>) {
+        if constexpr (
+            requires_dynamic_cast<
+                Class*, decltype(std::declval<Derived>().get())>) {
             return std::dynamic_pointer_cast<
                 typename shared_ptr_cast_traits<Derived>::virtual_type>(
                 std::move(obj));
@@ -131,6 +139,9 @@ struct virtual_traits<std::shared_ptr<Class>, Registry> {
 
 //! Specialize virtual_traits for std::shared_ptr by reference.
 //!
+//! @par Example
+//! include:smart_pointers.cpp#classes;shared_by_reference
+//!
 //! @note Passing a `std::shared_ptr` in a method call by const reference
 //! creates a temporary `std::shared_ptr` and passes it by const reference to
 //! the overrider. This is necessary because virtual arguments need to be cast
@@ -138,6 +149,8 @@ struct virtual_traits<std::shared_ptr<Class>, Registry> {
 //!
 //! @tparam Class A class type, possibly cv-qualified.
 //! @tparam Registry A @ref registry.
+//!
+//! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
 template<class Class, class Registry>
 struct virtual_traits<const std::shared_ptr<Class>&, Registry> {
   public:
@@ -186,7 +199,12 @@ struct virtual_traits<const std::shared_ptr<Class>&, Registry> {
 };
 
 //! Alias for a `virtual_ptr<std::shared_ptr<T>>`.
-template<class Class, class Registry = BOOST_OPENMETHOD_DEFAULT_REGISTRY>
+//!
+//! @par Example
+//! include:smart_pointers.cpp#shared_virtual_ptr_alias
+//!
+//! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
+template<class Class, class Registry = registry_affinity<Class>>
 using shared_virtual_ptr = virtual_ptr<std::shared_ptr<Class>, Registry>;
 
 //! Create a new object and return a `shared_virtual_ptr` to it.
@@ -203,9 +221,12 @@ using shared_virtual_ptr = virtual_ptr<std::shared_ptr<Class>, Registry>;
 //! @param args Arguments to pass to the constructor of `Class`.
 //! @return A `shared_virtual_ptr<Class, Registry>` pointing to a newly
 //! created object of type `Class`.
-template<
-    class Class, class Registry = BOOST_OPENMETHOD_DEFAULT_REGISTRY,
-    typename... T>
+//!
+//! @par Example
+//! include:smart_pointers.cpp#make_shared_virtual
+//!
+//! @see [Smart Pointers](xref:ROOT:smart_pointers.adoc)
+template<class Class, class Registry = registry_affinity<Class>, typename... T>
 inline auto make_shared_virtual(T&&... args) {
     return final_virtual_ptr<Registry>(
         std::make_shared<Class>(std::forward<T>(args)...));
