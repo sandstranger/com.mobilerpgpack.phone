@@ -54,9 +54,9 @@ class UZDoomEngineInfo: SDL3EngineInfo(activeEngineType = EngineTypes.UZDoom) {
     private external fun setSpirvCrossState(enableSpirvCross : Boolean)
     private external fun setTargetFPS (targetFPS : Int)
     private external fun UZDoom_SetShaderCacheDirectory(path: String)
-    // the uncompressed textures forced to ASTC or not (astccache.cpp); the BC (DXT) images are always transcoded to ASTC
+    // the uncompressed textures compressed to ASTC too (astccache.cpp), always; the BC (DXT) images are transcoded to it
     private external fun setForceASTCTextures(enable: Boolean)
-    // the ASTC texture cache on or off, and its folder (astccache.cpp); taken at the first cached texture
+    // the ASTC texture cache (always on) and its folder (astccache.cpp); taken at the first cached texture
     private external fun setTextureCacheData(enableTextureCache: Boolean, pathToTextureCacheDir: String)
 
     override fun initialize(activity: ComponentActivity) {
@@ -104,8 +104,8 @@ class UZDoomEngineInfo: SDL3EngineInfo(activeEngineType = EngineTypes.UZDoom) {
         UZDoom_SetShaderCacheDirectory(File(activity.codeCacheDir, "uzdoom_program_cache").absolutePath)
         preferencesStorage.apply {
             setTargetFPS(framePacingTargetFPS.value!!)
-            setForceASTCTextures(forceASTCTextures.value!!)
-            setTextureCacheData(enableASTCTextureCache.value!!, astcTextureCacheFolder.absolutePath)
+            setForceASTCTextures(true)
+            setTextureCacheData(true, astcTextureCacheFolder.absolutePath)
         }
     }
 

@@ -215,11 +215,6 @@ class Doom64ComposeSettings () :
             DrawHorizontalDivider()
 
             // the OpenGL ES 3.2 path's ASTC textures (each item ends with a divider)
-            SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
-                enableDoom64ASTCTextureCache, enableDoom64ASTCTextureCachePrefsKey.name)
-
-            DrawHorizontalDivider()
-
             AstcTextureSettingsItems(doom64AstcTextureSettings)
 
             EditTextPreferenceItem(stringResource(R.string.anisotropy_level), doom64AnisotropyTexturesValue) {

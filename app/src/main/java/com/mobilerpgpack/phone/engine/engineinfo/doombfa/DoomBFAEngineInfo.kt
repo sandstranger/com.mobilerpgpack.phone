@@ -52,6 +52,7 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     override val mouseButtonsEventsCanBeInvoked: Boolean get() = needToInvokeMouseButtonsEvents()
 
     private external fun setPathsToResources (pathToHomeFolder : String, pathToResourcesFolder : String)
+    // false: the DXT images are transcoded to ASTC (Image_GL.cpp) even where the GPU takes DXT itself, always
     private external fun setHardwareDXTSupport(enableHardwareDXTSupport : Boolean)
     private external fun setGLESVersion (targetGLESVersion: Int)
     private external fun setRefreshRates(targetRefreshRates : IntArray, arraySize: Int)
@@ -88,10 +89,10 @@ class DoomBFAEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
         // This call releases the native startup barrier after all paths are installed.
         setPathsToResources(homeDirectoryFolder.absolutePath, pathToResource)
         preferencesStorage.apply {
-            setHardwareDXTSupport(enableDXTHardwareSupport.value!!)
+            setHardwareDXTSupport(false)
             enableTexturesShrinking(enableTexturesShrinking.value!!)
-            setTextureCacheData(enableASTCTextureCache.value!!,
-                textureCacheDir.absolutePath)
+            // the ASTC levels always kept on disk (TextureCache.cpp)
+            setTextureCacheData(true, textureCacheDir.absolutePath)
             updateGLSynchronizationState(enableGLSynchronization.value!!)
         }
         setGLESVersion(GLES_320_VERSION)

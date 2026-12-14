@@ -26,7 +26,7 @@ class WidelandsEngineInfo (mainEngineLib: String,
     private external fun setPathsToResources (pathToRootUserFolder : String, pathToDataFolder : String)
     private external fun set_screen_scale (screenScale : Float)
     private external fun set_screen_controls_state (isControlsActive : Boolean)
-    // the ASTC texture cache on or off, and its folder (graphic/gl/astc_textures.cc); taken at the first texture
+    // the ASTC texture cache (always on) and its folder (graphic/gl/astc_textures.cc); taken at the first texture
     private external fun setTextureCacheData (enableTextureCache : Boolean, pathToTextureCacheDir : String)
 
     override fun onNativeLibrariesLoadedBeforeStart() {
@@ -41,7 +41,7 @@ class WidelandsEngineInfo (mainEngineLib: String,
         // the ASTC textures of the OpenGL ES 3.2 path, in the app's cache folder
         val astcTextureCacheDir = File(activity.cacheDir, ASTC_TEXTURE_CACHE_FOLDER_NAME)
         astcTextureCacheDir.mkdirs()
-        setTextureCacheData(preferencesStorage.enableWidelandsASTCTextureCache.value!!, astcTextureCacheDir.absolutePath)
+        setTextureCacheData(true, astcTextureCacheDir.absolutePath)
     }
 
     companion object{

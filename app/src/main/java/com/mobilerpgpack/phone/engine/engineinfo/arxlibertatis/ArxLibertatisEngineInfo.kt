@@ -34,6 +34,7 @@ class ArxLibertatisEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
 
     private external fun updateScreenControlsHidingState (controlsHided : Boolean)
     private external fun setPathToResources (pathToResources : String)
+    // the file textures compressed to ASTC (GLTexture.cpp), always on
     private external fun setTextureData(enableASTCTextureSupport: Boolean, pathToTextureCacheDir : String)
 
     override fun initialize(activity: ComponentActivity) {
@@ -53,7 +54,7 @@ class ArxLibertatisEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
         Native.register(ArxLibertatisEngineInfo::class.java, mainLibraryName)
         arxPreferenceStorage.apply {
             updateScreenControlsHidingState(hideScreenControls.value!!)
-            setTextureData(enableAstcTextureSupport.value!!,textureCacheDir.absolutePath)
+            setTextureData(true, textureCacheDir.absolutePath)
         }
         setPathToResources(pathToResource)
         setGLESShaderCacheDir()

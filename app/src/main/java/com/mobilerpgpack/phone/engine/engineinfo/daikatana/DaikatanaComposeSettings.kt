@@ -11,7 +11,6 @@ import com.mobilerpgpack.phone.ui.items.prefsitems.DrawCommandLinePreferences
 import com.mobilerpgpack.phone.ui.items.prefsitems.DrawHorizontalDivider
 import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPath
 import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPathMode
-import com.mobilerpgpack.phone.ui.items.prefsitems.SwitchPreferenceItem
 import org.koin.compose.koinInject
 import org.koin.core.qualifier.named
 
@@ -32,11 +31,6 @@ class DaikatanaComposeSettings : IEngineUIController {
             DrawHorizontalDivider()
 
             // the OpenGL ES 3.2 path's ASTC textures (each item ends with a divider)
-            SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
-                enableDaikatanaASTCTextureCache, enableDaikatanaASTCTextureCachePrefsKey.name)
-
-            DrawHorizontalDivider()
-
             AstcTextureSettingsItems(daikatanaAstcTextureSettings)
         }
     }

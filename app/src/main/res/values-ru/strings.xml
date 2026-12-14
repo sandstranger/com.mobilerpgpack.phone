@@ -57,7 +57,6 @@
     <string name="uzdoom_rendering_api">Рендер</string>
     <string name="uzdoom_rendering_gles_version">Версия OpenGL ES</string>
     <string name="uzdoom_enable_light_shaders">Включить легкие шейдеры</string>
-    <string name="uzdoom_force_astc_textures">Сжимать все текстуры в ASTC (в 4 раза меньше памяти при блоке 4x4 и ещё меньше при больших блоках; DXT-текстуры, например Selaco, всегда переводятся в ASTC)</string>
     <string name="uzdoom_autoload_widescreen">Автозагрузка поддержки широкоэкранных режимов</string>
     <string name="uzdoom_autoload_brightmaps">Автозагрузка карт освещения</string>
     <string name="uzdoom_autoload_lights">Автозагрузка освещения</string>
@@ -332,7 +331,6 @@
     <string name="disable_intel_workarounds">Отключить обходные решения для ошибок драйверов Intel</string>
     <string name="use_shadow_depth_bounds">Использовать тест границ глубины для отдельных теневых объёмов, чтобы уменьшить заполнение тенями</string>
     <string name="skip_prelight_shadows">Пропустить статические теневые объёмы, сгенерированные dmap</string>
-    <string name="enable_dxt_hardware_support">Включить аппаратную поддержку сжатия dxt текстур</string>
     <string name="disable_translucent">Отключить отрисовку полупрозрачных объектов</string>
     <string name="disable_fog_lights">Отключить все туманные источники света</string>
     <string name="disable_specular">Использовать черный цвет для бликов</string>
@@ -347,7 +345,6 @@
     <string name="import_mods">Импорт модов</string>
     <string name="export_mods">Экспорт модов</string>
     <string name="enable_textures_shrinking_support">Включить ужатие текстур (снижает расход ОЗУ, но возможны артефакты)</string>
-    <string name="enable_astc_textures_cache">Включить кэш текстур ASTC (текстура сжимается один раз и дальше берётся из кэша; на дешёвых накопителях типа UFS/eMMC это может работать медленнее)</string>
     <string name="clean_astc_textures_cache">Очистить кэш текстур ASTC</string>
     <string name="download_widelands_resources">Скачать ресурсы Widelands</string>
     <string name="enable_spirv_cross">Включить SPIRV CROSS для конвертации шейдеров из GL 3.3 в GLES 3.1 в OpenGL-рендере</string>
@@ -361,9 +358,8 @@
     <string name="buffer_staffing_fix_wait">Задержка исправления буфера</string>
     <string name="blocking_wait">Блокирующее ожидание</string>
     <string name="fence_timeout">Таймаут fence (мс)</string>
-    <string name="enable_astc_texture_support">Сжимать текстуры в ASTC (нужен OpenGL ES 3.2 или GL_KHR_texture_compression_astc_ldr)</string>
-    <string name="astc_block_size">Размер блока ASTC для текстур мира (4x4 — лучшее качество, 8 бит на пиксель; больше блок — меньше памяти и ниже качество; интерфейс и карты нормалей всегда 4x4)</string>
-    <string name="astc_quality">Качество сжатия ASTC (fastest — самая быстрая первая загрузка; thorough — лучшее качество, но первая загрузка намного дольше; результат кэшируется)</string>
+    <string name="astc_block_size">Размер блока ASTC</string>
+    <string name="astc_quality">Качество сжатия ASTC</string>
     <string name="uzdoom_engine_version">Версия UZDoom (перезапуск приложения после смены)</string>
 
     <string name="doom64_coop_mode">Режим сетевой игры</string>

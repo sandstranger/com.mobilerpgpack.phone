@@ -87,12 +87,6 @@ class PerfectDarkComposeSettings : IEngineUIController {
         DrawHorizontalDivider()
 
         // the ASTC textures (each item ends with a divider)
-        SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
-            preferencesStorage.enablePerfectDarkASTCTextureCache,
-            preferencesStorage.enablePerfectDarkASTCTextureCachePrefsKey.name)
-
-        DrawHorizontalDivider()
-
         AstcTextureSettingsItems(preferencesStorage.perfectDarkAstcTextureSettings)
     }
 }

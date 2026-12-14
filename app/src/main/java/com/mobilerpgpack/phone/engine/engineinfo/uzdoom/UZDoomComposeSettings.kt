@@ -90,16 +90,6 @@ class UZDoomComposeSettings : IEngineUIController, KoinComponent {
             preferencesStorage.enableLightShaders,
             preferencesStorage.enableLightShadersPrefsKey.name)
         DrawHorizontalDivider()
-        SwitchPreferenceItem(
-            stringResource(R.string.uzdoom_force_astc_textures),
-            preferencesStorage.forceASTCTextures,
-            preferencesStorage.forceASTCTexturesPrefsKey.name)
-        DrawHorizontalDivider()
-        SwitchPreferenceItem(
-            stringResource(R.string.enable_astc_textures_cache),
-            preferencesStorage.enableASTCTextureCache,
-            preferencesStorage.enableASTCTextureCachePrefsKey.name)
-        DrawHorizontalDivider()
         AstcTextureSettingsItems(preferencesStorage.astcTextureSettings)
 
         SwitchItem(

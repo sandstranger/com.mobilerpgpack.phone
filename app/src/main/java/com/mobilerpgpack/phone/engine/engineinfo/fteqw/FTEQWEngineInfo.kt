@@ -93,7 +93,7 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
     // native C ABI in libftedroid (engine/gl/gl_shadercache.c): where linked GLSL program binaries are kept.
     // Must be set before the renderer starts; no GL work happens in it.
     private external fun FTE_SetShaderCacheDirectory(path : String)
-    // libftedroid (engine/client/image_astcenc.cpp): the ASTC texture cache of the OpenGL ES 3.2 renderer on or off, and
+    // libftedroid (engine/client/image_astcenc.cpp): the ASTC texture cache of the OpenGL ES 3.2 renderer (always on) and
     // its folder; taken at the first texture
     private external fun setTextureCacheData (enableTextureCache : Boolean, pathToTextureCacheDir : String)
 
@@ -127,7 +127,7 @@ class FTEQWEngineInfo : SDL3EngineInfo( EngineTypes.FTEQW){
         // the ASTC textures of the OpenGL ES 3.2 renderer, in the app's cache folder
         File(activity.cacheDir, ASTC_TEXTURE_CACHE_DIR).also {
             it.mkdirs()
-            setTextureCacheData(fteQWPrefsStorage.enableFTEQWASTCTextureCache.value!!, it.absolutePath)
+            setTextureCacheData(true, it.absolutePath)
         }
         setQuake2LibraryName(getQuake2NativeLibraryName() + ".so")
     }

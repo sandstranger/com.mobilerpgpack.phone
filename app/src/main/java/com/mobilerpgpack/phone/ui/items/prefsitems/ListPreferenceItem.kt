@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
@@ -52,8 +53,10 @@ fun ListPreferenceItem(title: String,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(title, Modifier.weight(0.4f, true), color = onBackgroundColor)
-        Text(activeValue, modifier = Modifier.weight(0.6f).fillMaxWidth(),
+        // the title takes the row but what the value needs (at most 160 dp): it no longer wraps into a narrow
+        // column beside a short value ("4x4") that was given 60% of the width
+        Text(title, Modifier.weight(1f), color = onBackgroundColor)
+        Text(activeValue, modifier = Modifier.widthIn(max = 160.dp),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Right, color = onBackgroundColor)
     }

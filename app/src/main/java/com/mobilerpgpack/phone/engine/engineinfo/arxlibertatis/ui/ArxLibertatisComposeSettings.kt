@@ -20,7 +20,6 @@ import com.mobilerpgpack.phone.ui.items.prefsitems.EditTextPreferenceItem
 import com.mobilerpgpack.phone.ui.items.prefsitems.ListPreferenceItem
 import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPath
 import com.mobilerpgpack.phone.ui.items.prefsitems.RequestPathMode
-import com.mobilerpgpack.phone.ui.items.prefsitems.SwitchPreferenceItem
 import com.mobilerpgpack.phone.utils.getComposableValue
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -81,12 +80,6 @@ class ArxLibertatisComposeSettings : IEngineUIController {
                 viewModel.cursorScaleAsLiveData) {
                 viewModel.cursorScale = it
             }
-
-            DrawHorizontalDivider()
-
-            SwitchPreferenceItem(stringResource(R.string.enable_astc_texture_support),
-                preferencesStorage.enableAstcTextureSupport,
-                preferencesStorage.enableAstcTextureSupportPrefsKey.name)
 
             DrawHorizontalDivider()
 

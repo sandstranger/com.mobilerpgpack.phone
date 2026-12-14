@@ -46,7 +46,7 @@ class PerfectDarkEngineInfo : SDL3EngineInfo
 
     private external fun setPathToHomeDirectory (pathToHomeDirectory : String)
     private external fun setTargetFPS (targetFPS : Int)
-    // port/fast3d/gfx_astc.cpp: the ASTC texture cache on or off (its folder comes from SDL3:
+    // port/fast3d/gfx_astc.cpp: the ASTC texture cache, always on (its folder comes from SDL3:
     // SDL_GetAndroidCachePath); taken at the first texture
     private external fun setTextureCacheState (enableTextureCache : Boolean)
 
@@ -64,7 +64,7 @@ class PerfectDarkEngineInfo : SDL3EngineInfo
         Native.register(PerfectDarkEngineInfo::class.java, mainLibraryName)
         setPathToHomeDirectory(homeDirectory.absolutePath)
         setTargetFPS(preferencesStorage.framePacingTargetFPS.value!!)
-        setTextureCacheState(perfectDarkPreferencesStorage.enablePerfectDarkASTCTextureCache.value!!)
+        setTextureCacheState(true)
     }
 
     override fun buildCustomCommandLineArgs () : Collection<String>{

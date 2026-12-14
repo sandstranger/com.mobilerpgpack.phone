@@ -42,9 +42,6 @@ class WidelandsComposeSettings : IEngineUIController {
             }
             DrawHorizontalDivider()
             // the OpenGL ES 3.2 path's ASTC textures (each item ends with a divider)
-            SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
-                enableWidelandsASTCTextureCache, enableWidelandsASTCTextureCachePrefsKey.name)
-            DrawHorizontalDivider()
             AstcTextureSettingsItems(widelandsAstcTextureSettings)
         }
         LoadingModelDialogWithCancel(

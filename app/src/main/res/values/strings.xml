@@ -55,7 +55,6 @@
     <string name="path_to_mods_folder">Path to mods folder. This will overwrite current mod history</string>
     <string name="enable_mods_autoupdate">Enable mods autoupdate at app startup, if mods folder is selected</string>
     <string name="uzdoom_enable_light_shaders">Enable light shaders</string>
-    <string name="uzdoom_force_astc_textures">Compress all textures to ASTC (a quarter of the memory at 4x4 and less with larger blocks; DXT textures, e.g. Selaco\'s, always become ASTC)</string>
     <string name="uzdoom_rendering_api">Rendering API</string>
     <string name="uzdoom_rendering_gles_version">OpenGL ES version</string>
     <string name="uzdoom_autoload_widescreen">Autoload widescreen support</string>
@@ -335,7 +334,6 @@
     <string name="use_shadow_depth_bounds">Use depth bounds test on individual shadow volumes to reduce shadow fill</string>
     <string name="skip_prelight_shadows">Skip the dmap generated static shadow volumes</string>
     <string name="disable_translucent">skip the translucent interaction rendering</string>
-    <string name="enable_dxt_hardware_support">Enable dxt textures hardware support</string>
     <string name="disable_fog_lights">Skip all fog lights</string>
     <string name="disable_specular">Use black for specular</string>
     <string name="disable_light_interactions">Skip all light/surface interaction drawing</string>
@@ -349,7 +347,6 @@
     <string name="import_mods">Import mods</string>
     <string name="export_mods">Export mods</string>
     <string name="enable_textures_shrinking_support">Enable textures shrinking (Reduces RAM usage, but textures can glitch)</string>
-    <string name="enable_astc_textures_cache">Enable ASTC texture cache (a texture is compressed once and then loaded from the cache; on cheap UFS/eMMC flash storage this option may be slower)</string>
     <string name="clean_astc_textures_cache">Clean ASTC texture cache</string>
     <string name="download_widelands_resources">Download Widelands resources</string>
     <string name="enable_spirv_cross">Enable SPIRV CROSS for shaders conversion from gl 3.3 to GLES 3.1 in OpenGL render</string>
@@ -363,9 +360,8 @@
     <string name="buffer_staffing_fix_wait">Buffer stuffing fix delay</string>
     <string name="blocking_wait">Enable blocking wait (when framepacing off)</string>
     <string name="fence_timeout">Fence timeout (ms)</string>
-    <string name="enable_astc_texture_support">Compress textures to ASTC (needs OpenGL ES 3.2 or GL_KHR_texture_compression_astc_ldr)</string>
-    <string name="astc_block_size">ASTC block size of the world textures (4x4: best quality, 8 bits per pixel; larger blocks: less memory, lower quality; the interface and normal maps stay 4x4)</string>
-    <string name="astc_quality">ASTC compression quality (fastest: quickest first load; thorough: best quality, much slower first load; the result is cached)</string>
+    <string name="astc_block_size">ASTC block size</string>
+    <string name="astc_quality">ASTC compression quality</string>
     <string name="uzdoom_engine_version">UZDoom Engine version (the app will restart after changing this value)</string>
 
     <string name="doom64_coop_mode">Network co-op mode</string>

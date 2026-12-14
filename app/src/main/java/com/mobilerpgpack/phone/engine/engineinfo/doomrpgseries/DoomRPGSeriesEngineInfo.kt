@@ -42,8 +42,8 @@ abstract class DoomRPGSeriesEngineInfo(
             preferencesStorage.doomRpgAstcTextureSettings.applyToEnvironment()
             val astcTextureCacheDir = File(activity.cacheDir, folderName)
             astcTextureCacheDir.mkdirs()
-            AstcTextureCacheJnaLayer(mainLibraryName).setTextureCacheData(
-                preferencesStorage.enableDoomRpgASTCTextureCache.value!!, astcTextureCacheDir.absolutePath)
+            // the cache always on
+            AstcTextureCacheJnaLayer(mainLibraryName).setTextureCacheData(true, astcTextureCacheDir.absolutePath)
         }
         Native.register(DoomRPGSeriesEngineInfo::class.java, mainLibraryName)
         val useSdlTTFForTextRendering = preferencesStorage.useSDLTTFForFontsRendering.value!!

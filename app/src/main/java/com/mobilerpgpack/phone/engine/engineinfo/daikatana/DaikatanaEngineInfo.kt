@@ -30,7 +30,7 @@ class DaikatanaEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
     private external fun updateOnScreenControlsState(onScreenControlsActive : Boolean)
     // libdk_platform.so: the frames the client draws, as many as the frame pacing settings' target (Swappy presents them)
     private external fun setTargetFPS(targetFPS : Int)
-    // libdk_platform.so: the ASTC texture cache of the OpenGL ES 3.2 path on or off (its folder comes from SDL3:
+    // libdk_platform.so: the ASTC texture cache of the OpenGL ES 3.2 path, always on (its folder comes from SDL3:
     // SDL_GetAndroidCachePath, android/dk_astc.cpp); taken at the first texture
     private external fun setTextureCacheState(enableTextureCache : Boolean)
 
@@ -43,7 +43,7 @@ class DaikatanaEngineInfo(mainEngineLib: String, allLibs: Array<String>) :
         setPathToResources(pathToResource)
         updateOnScreenControlsState(!preferencesStorage.hideScreenControls.value!!)
         setTargetFPS(preferencesStorage.framePacingTargetFPS.value!!)
-        setTextureCacheState(daikatanaPreferencesStorage.enableDaikatanaASTCTextureCache.value!!)
+        setTextureCacheState(true)
     }
 
     override fun isMouseShown() = MouseCursorCanBeDrawn()

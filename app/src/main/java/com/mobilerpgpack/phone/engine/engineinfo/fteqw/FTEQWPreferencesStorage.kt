@@ -72,9 +72,7 @@ class FTEQWPreferencesStorage : PreferencesStorage() {
     val commandLineArgs = getStringValue(commandLineArgsPrefsKey)
     val fteqwUIScale = getFloatValue(fteqwUIScalePrefsKey, 3.5f)
 
-    // The ASTC textures of the OpenGL ES 3.2 renderer (engine/client/image_astcenc.cpp): kept on disk or not, their block
-    // size and quality (the OpenGL ES 2.0 renderer keeps its textures as they are)
-    val enableFTEQWASTCTextureCachePrefsKey = booleanPreferencesKey("enable_astc_fteqw_texture_cache")
-    val enableFTEQWASTCTextureCache = getBooleanValue(enableFTEQWASTCTextureCachePrefsKey, true)
+    // The ASTC textures of the OpenGL ES 3.2 renderer (engine/client/image_astcenc.cpp; always cached): their block size
+    // and quality (the OpenGL ES 2.0 renderer keeps its textures as they are)
     val fteqwAstcTextureSettings by lazy { AstcTextureSettings(this, "fteqw") }
 }

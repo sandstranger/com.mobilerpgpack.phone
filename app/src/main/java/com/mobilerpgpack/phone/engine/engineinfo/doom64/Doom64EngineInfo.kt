@@ -30,7 +30,7 @@ open class Doom64EngineInfo(
     private external fun setPathsToResources (pathToWadsFolder : String, pathToUserFolder : String)
     private external fun updateMaxAnisotropyValue (targetAnisotropyValue : Int)
     private external fun updateOnScreenControlsState (onScreenControlsActive : Boolean)
-    // the ASTC texture cache on or off, and its folder (gl_astc.cpp); taken at the first texture
+    // the ASTC texture cache (always on) and its folder (gl_astc.cpp); taken at the first texture
     private external fun setTextureCacheData (enableTextureCache : Boolean, pathToTextureCacheDir : String)
 
     final override fun onNativeLibrariesLoadedBeforeStart() {
@@ -45,7 +45,7 @@ open class Doom64EngineInfo(
             updateOnScreenControlsState(!hideScreenControls.value!!)
             val astcTextureCacheDir = File(activity.cacheDir, astcTextureCacheFolderName)
             astcTextureCacheDir.mkdirs()
-            setTextureCacheData(enableDoom64ASTCTextureCache.value!!, astcTextureCacheDir.absolutePath)
+            setTextureCacheData(true, astcTextureCacheDir.absolutePath)
         }
     }
 

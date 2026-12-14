@@ -79,9 +79,6 @@ class DoomBFAComposeSettings : IEngineUIController {
                 stringResource(R.string.enable_textures_shrinking_support),
                 enableTexturesShrinking, enableTexturesShrinkingPrefsKey.name)
             DrawHorizontalDivider()
-            SwitchPreferenceItem(stringResource(R.string.enable_astc_textures_cache),
-                enableASTCTextureCache, enableASTCTextureCachePrefsKey.name)
-            DrawHorizontalDivider()
             AstcTextureSettingsItems(astcTextureSettings)
             SwitchPreferenceItem(
                 stringResource(R.string.disable_postprocess_effects),
@@ -203,11 +200,6 @@ class DoomBFAComposeSettings : IEngineUIController {
             ) {
                 setStringValue(shadowMapImageSizePrefsKey, it)
             }
-            DrawHorizontalDivider()
-            SwitchPreferenceItem(
-                stringResource(R.string.enable_dxt_hardware_support),
-                enableDXTHardwareSupport, enableDXTHardwareSupportPrefsKey.name
-            )
             DrawHorizontalDivider()
         }
     }
