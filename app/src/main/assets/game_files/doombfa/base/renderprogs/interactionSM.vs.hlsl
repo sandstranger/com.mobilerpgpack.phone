@@ -244,6 +244,11 @@ void main( VS_IN vertex, out VS_OUT result ) {
 	viewPosition.z = dot4( worldPosition, rpModelViewMatrixZ );
 	viewPosition.w = dot4( worldPosition, rpModelViewMatrixW );
 	result.texcoord9 = viewPosition;
+	// the normal for the shadow lookup's normal offset (interactionSM.ps) in the shadow matrices' space, the world's here,
+	// in the w the fragment program leaves unread
+	result.texcoord7.w = dot( normal, vertex.instanceModelViewX.xyz );
+	result.texcoord8.w = dot( normal, vertex.instanceModelViewY.xyz );
+	result.texcoord9.w = dot( normal, vertex.instanceModelViewZ.xyz );
 #else
 	result.texcoord7 = modelPosition;
 
@@ -256,6 +261,10 @@ void main( VS_IN vertex, out VS_OUT result ) {
 	viewPosition.z = dot4( modelPosition, rpModelViewMatrixZ );
 	viewPosition.w = dot4( modelPosition, rpModelViewMatrixW );
 	result.texcoord9 = viewPosition;
+	// the normal for the shadow lookup's normal offset (interactionSM.ps) in the shadow matrices' space, the model's
+	result.texcoord7.w = normal.x;
+	result.texcoord8.w = normal.y;
+	result.texcoord9.w = normal.z;
 #endif
 
 #if defined( USE_GPU_SKINNING )

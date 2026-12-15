@@ -176,6 +176,21 @@ void main( PS_IN fragment, out PS_OUT result )
 	shadowTexcoord.y = dot4( modelPosition, shadowMatrixY );
 	shadowTexcoord.z = dot4( modelPosition, shadowMatrixZ );
 	shadowTexcoord.w = dot4( modelPosition, shadowMatrixW );
+
+	// Normal offset: the lookup moves off the surface along its normal by r_shadowMapNormalOffset texels of the light's
+	// map (rpJitterTexScale.w), a texel's size there taken from the side's matrix (the atlas texel over how fast the
+	// lookup moves across the map: w / |dx/dp|, any projection). The surface then clears its own depth in the map by
+	// as much as the map's texels are coarse, where the depth bias alone (a fixed scale of the perspective depth and the
+	// casters' polygon offset) gave acne close to the light and detached the shadows far from it.
+	float3 surfaceNormal = normalize( float3( fragment.texcoord7.w, fragment.texcoord8.w, fragment.texcoord9.w ) );
+	float shadowW = max( abs( shadowTexcoord.w ), 0.000001 );
+	float3 mapSlope = shadowMatrixX.xyz - ( shadowTexcoord.x / shadowW ) * shadowMatrixW.xyz;
+	float texelWorld = rpScreenCorrectionFactor.z * shadowW / max( length( mapSlope ), 0.000001 );
+	modelPosition.xyz += surfaceNormal * ( rpJitterTexScale.w * texelWorld );
+	shadowTexcoord.x = dot4( modelPosition, shadowMatrixX );
+	shadowTexcoord.y = dot4( modelPosition, shadowMatrixY );
+	shadowTexcoord.z = dot4( modelPosition, shadowMatrixZ );
+	shadowTexcoord.w = dot4( modelPosition, shadowMatrixW );
 	
     float bias = 0.0f;
 #if 0
@@ -229,14 +244,11 @@ void main( PS_IN fragment, out PS_OUT result )
 #else
 	
 #if defined( TBR_MOBILE )
-	// Four-tap Poisson kernel for a lower-cost soft-shadow comparison.
-	// Keep samples distributed around the disk to avoid a directional bias.
-	const float2 poissonDisk[4] = float2[](
-		float2( 0.6111618, 0.1050905 ),
-		float2( 0.3030421, -0.6292974 ),
-		float2( -0.6411021, -0.4748057 ),
-		float2( -0.1314865, 0.8404058 ) );
-	const int shadowSampleCount = 4;
+	// Four bilinear compares a texel off the point on both axes: each one is the hardware's 2x2 percentage closer filter
+	// (the shadow sampler is GL_LINEAR), together a smooth 4x4 texel box filter with nothing random in it. The four
+	// Poisson taps turned per pixel by the jitter texture dithered the penumbrae into grain (all the worse on the small
+	// tiles of the atlas), and their lookup, sine and cosine cost more than the taps' placement here.
+	// r_shadowMapJitterScale (3 by default) scales the box: shadowTexelSize / 3 is a texel at the default.
 #else
 	const float2 poissonDisk[12] = float2[](
 		float2(0.6111618, 0.1050905),
@@ -254,14 +266,16 @@ void main( PS_IN fragment, out PS_OUT result )
 	const int shadowSampleCount = 12;
 #endif
 
-	// The jitter's lookup before any branch (its implicit derivatives). The taps themselves wait for the light: a
-	// pixel the light leaves black (outside its projection or falloff, facing away) multiplies its shadow by zero,
-	// and its taps were the program's dearest part on a tile GPU. In the branch the taps read level 0 with zero
-	// gradients: the shadow array has no mips, the result is the one the implicit derivatives gave.
+	// The taps wait for the light: a pixel the light leaves black (outside its projection or falloff, facing away)
+	// multiplies its shadow by zero, and its taps were the program's dearest part on a tile GPU. In the branch the taps
+	// read level 0 with zero gradients: the shadow array has no mips, the result is the one the implicit derivatives
+	// gave. The jitter's lookup (the desktop kernel's rotation) stays before any branch for its derivatives.
+	float shadowTexelSize = rpScreenCorrectionFactor.z * rpJitterTexScale.x;
+#if !defined( TBR_MOBILE )
 	float4 jitterTC = ( fragment.position * rpScreenCorrectionFactor ) + rpJitterTexOffset;
 	float randomAngle = tex2D( samp6, jitterTC.xy ).x * PI;
 	float2 rot = float2( cos( randomAngle ), sin( randomAngle ) );
-	float shadowTexelSize = rpScreenCorrectionFactor.z * rpJitterTexScale.x;
+#endif
 
 
 	//float shadow = texture( samp5, shadowTexcoord.xywz );
@@ -367,11 +381,20 @@ void main( PS_IN fragment, out PS_OUT result )
 
 	half3 litColor = ( diffuseColor + specularColor ) * lambert * lightColor * fragment.color.rgb;// + rimColor;
 
-	// Preserve the original visibility floor and normalized Poisson kernel.
+	// The mean of the taps: 0 in full shadow, 1 in full light. The old kernels started the sum at 1 (or at a twelfth of
+	// the taps) before dividing by the twelve: a twelfth of the light leaked into every shadow and the lit side was a
+	// twelfth brighter than the light, the shadows washed out against the same light's stencil shadows.
 	float shadow = 1.0;
 	if( any( notEqual( litColor, _half3( 0.0 ) ) ) )
 	{
-		shadow = float( shadowSampleCount ) / 12.0;
+#if defined( TBR_MOBILE )
+		float pcfStep = shadowTexelSize * ( 1.0 / 3.0 );
+		shadow = 0.25 * ( textureGrad( samp5, float4( shadowTexcoord.x + pcfStep, shadowTexcoord.y + pcfStep, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) )
+						+ textureGrad( samp5, float4( shadowTexcoord.x - pcfStep, shadowTexcoord.y + pcfStep, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) )
+						+ textureGrad( samp5, float4( shadowTexcoord.x + pcfStep, shadowTexcoord.y - pcfStep, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) )
+						+ textureGrad( samp5, float4( shadowTexcoord.x - pcfStep, shadowTexcoord.y - pcfStep, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) ) );
+#else
+		shadow = 0.0;
 		float stepSize = 1.0 / float( shadowSampleCount );
 		for( int i = 0; i < shadowSampleCount; i++ )
 		{
@@ -384,6 +407,7 @@ void main( PS_IN fragment, out PS_OUT result )
 			shadow += textureGrad( samp5, shadowTexcoordJittered.xywz, float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) );
 		}
 		shadow *= stepSize;
+#endif
 	}
 
 	result.color.xyz = litColor * shadow;
