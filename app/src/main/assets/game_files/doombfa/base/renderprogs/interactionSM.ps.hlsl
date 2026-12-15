@@ -254,25 +254,14 @@ void main( PS_IN fragment, out PS_OUT result )
 	const int shadowSampleCount = 12;
 #endif
 
-	// Preserve the original visibility floor and normalized Poisson kernel.
-	float shadow = float( shadowSampleCount ) / 12.0;
-	float stepSize = 1.0 / float( shadowSampleCount );
+	// The jitter's lookup before any branch (its implicit derivatives). The taps themselves wait for the light: a
+	// pixel the light leaves black (outside its projection or falloff, facing away) multiplies its shadow by zero,
+	// and its taps were the program's dearest part on a tile GPU. In the branch the taps read level 0 with zero
+	// gradients: the shadow array has no mips, the result is the one the implicit derivatives gave.
 	float4 jitterTC = ( fragment.position * rpScreenCorrectionFactor ) + rpJitterTexOffset;
 	float randomAngle = tex2D( samp6, jitterTC.xy ).x * PI;
-
 	float2 rot = float2( cos( randomAngle ), sin( randomAngle ) );
 	float shadowTexelSize = rpScreenCorrectionFactor.z * rpJitterTexScale.x;
-	for( int i = 0; i < shadowSampleCount; i++ )
-	{
-		float2 jitter = poissonDisk[i];
-		float2 jitterRotated;
-		jitterRotated.x = jitter.x * rot.x - jitter.y * rot.y;
-		jitterRotated.y = jitter.x * rot.y + jitter.y * rot.x;
-
-		float4 shadowTexcoordJittered = float4( shadowTexcoord.xy + jitterRotated * shadowTexelSize, shadowTexcoord.z, shadowTexcoord.w );
-		shadow += texture( samp5, shadowTexcoordJittered.xywz );
-	}
-	shadow *= stepSize;
 
 
 	//float shadow = texture( samp5, shadowTexcoord.xywz );
@@ -376,7 +365,28 @@ void main( PS_IN fragment, out PS_OUT result )
 	half3 rimColor = diffuseColor * lightProj.xyz * lightFalloff.xyz * 1.0f * pow( rim, rimPower ) * fragment.color.rgb;// * halfLdotN;
 	*/
 
-	result.color.xyz = ( diffuseColor + specularColor ) * lambert * lightColor * fragment.color.rgb * shadow;// + rimColor;
+	half3 litColor = ( diffuseColor + specularColor ) * lambert * lightColor * fragment.color.rgb;// + rimColor;
+
+	// Preserve the original visibility floor and normalized Poisson kernel.
+	float shadow = 1.0;
+	if( any( notEqual( litColor, _half3( 0.0 ) ) ) )
+	{
+		shadow = float( shadowSampleCount ) / 12.0;
+		float stepSize = 1.0 / float( shadowSampleCount );
+		for( int i = 0; i < shadowSampleCount; i++ )
+		{
+			float2 jitter = poissonDisk[i];
+			float2 jitterRotated;
+			jitterRotated.x = jitter.x * rot.x - jitter.y * rot.y;
+			jitterRotated.y = jitter.x * rot.y + jitter.y * rot.x;
+
+			float4 shadowTexcoordJittered = float4( shadowTexcoord.xy + jitterRotated * shadowTexelSize, shadowTexcoord.z, shadowTexcoord.w );
+			shadow += textureGrad( samp5, shadowTexcoordJittered.xywz, float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) );
+		}
+		shadow *= stepSize;
+	}
+
+	result.color.xyz = litColor * shadow;
 	//result.color.xyz = lightColor * lambert * fragment.color.rgb * shadow;// + rimColor;
 	result.color.w = 1.0;
 #endif
