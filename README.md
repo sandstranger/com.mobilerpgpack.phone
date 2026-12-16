@@ -5,7 +5,10 @@
 > This app is no longer supported or developed: no new versions, no fixes, no answers to issues or requests.
 >
 > I tried to come back to open source, but in a place I only read, and where people use my work, I was met again with
-> rudeness, trolling and gaslighting. That is why I am leaving open source for good.
+> rudeness, trolling and gaslighting. That is why I am done with open source for Android, for good.
+>
+> I will go on writing open source code, but none of it will ever be for the Android audience again. From now on I write
+> for PC only, for my own interests only, and send it upstream as pull requests.
 >
 > If you would like the work to go on, fork it and continue it yourself.
 >
@@ -15,7 +18,10 @@
 > вопросы и просьбы.
 >
 > Я пробовал вернуться в open source, но на ресурсе, который я просто читаю и где люди пользуются моей работой, снова
-> встретил хамство, троллинг и газлайтинг. Поэтому я ухожу из open source окончательно.
+> встретил хамство, троллинг и газлайтинг. Поэтому с open source для Android я заканчиваю окончательно.
+>
+> Открытый код я писать продолжу, но Android-аудитории он больше никогда не коснётся. Отныне я пишу только под ПК,
+> только под свои личные интересы и отправляю код пулл-реквестами в апстрим.
 >
 > Если хочется продолжения, делайте форк и продолжайте сами.
 
