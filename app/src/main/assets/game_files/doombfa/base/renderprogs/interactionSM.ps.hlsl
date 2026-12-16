@@ -244,11 +244,12 @@ void main( PS_IN fragment, out PS_OUT result )
 #else
 	
 #if defined( TBR_MOBILE )
-	// Four bilinear compares a texel off the point on both axes: each one is the hardware's 2x2 percentage closer filter
-	// (the shadow sampler is GL_LINEAR), together a smooth 4x4 texel box filter with nothing random in it. The four
-	// Poisson taps turned per pixel by the jitter texture dithered the penumbrae into grain (all the worse on the small
-	// tiles of the atlas), and their lookup, sine and cosine cost more than the taps' placement here.
-	// r_shadowMapJitterScale (3 by default) scales the box: shadowTexelSize / 3 is a texel at the default.
+	// A cubic B-spline over the 4x4 texels around the point, in four bilinear compares (each the hardware's 2x2
+	// percentage closer filter: GenerateShadowArray's GL_LINEAR): a tap between two texels weighs them as the spline does.
+	// The shadow's edge is smooth to its second derivative wherever it crosses the texels: no squares, no grain. Four taps
+	// a fixed texel off the point showed every texel as a square (the sampler was GL_NEAREST whatever its comment said);
+	// the Poisson taps turned per pixel by the jitter texture before them hid the squares in grain.
+	// r_shadowMapJitterScale scales the desktop kernel alone: the spline's taps fit the texels at no other size.
 #else
 	const float2 poissonDisk[12] = float2[](
 		float2(0.6111618, 0.1050905),
@@ -270,8 +271,8 @@ void main( PS_IN fragment, out PS_OUT result )
 	// multiplies its shadow by zero, and its taps were the program's dearest part on a tile GPU. In the branch the taps
 	// read level 0 with zero gradients: the shadow array has no mips, the result is the one the implicit derivatives
 	// gave. The jitter's lookup (the desktop kernel's rotation) stays before any branch for its derivatives.
-	float shadowTexelSize = rpScreenCorrectionFactor.z * rpJitterTexScale.x;
 #if !defined( TBR_MOBILE )
+	float shadowTexelSize = rpScreenCorrectionFactor.z * rpJitterTexScale.x;
 	float4 jitterTC = ( fragment.position * rpScreenCorrectionFactor ) + rpJitterTexOffset;
 	float randomAngle = tex2D( samp6, jitterTC.xy ).x * PI;
 	float2 rot = float2( cos( randomAngle ), sin( randomAngle ) );
@@ -388,11 +389,22 @@ void main( PS_IN fragment, out PS_OUT result )
 	if( any( notEqual( litColor, _half3( 0.0 ) ) ) )
 	{
 #if defined( TBR_MOBILE )
-		float pcfStep = shadowTexelSize * ( 1.0 / 3.0 );
-		shadow = 0.25 * ( textureGrad( samp5, float4( shadowTexcoord.x + pcfStep, shadowTexcoord.y + pcfStep, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) )
-						+ textureGrad( samp5, float4( shadowTexcoord.x - pcfStep, shadowTexcoord.y + pcfStep, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) )
-						+ textureGrad( samp5, float4( shadowTexcoord.x + pcfStep, shadowTexcoord.y - pcfStep, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) )
-						+ textureGrad( samp5, float4( shadowTexcoord.x - pcfStep, shadowTexcoord.y - pcfStep, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) ) );
+		float2 mapTexel = shadowTexcoord.xy / rpScreenCorrectionFactor.z - float2( 0.5, 0.5 );
+		float2 cell = floor( mapTexel );
+		float2 f = mapTexel - cell;
+		float2 f2 = f * f;
+		float2 f3 = f2 * f;
+		// the spline's weights of the texels cell - 1 .. cell + 2: w0 + w1 in the first tap, w2 + w3 in the second
+		float2 w1 = float2( 0.6666667, 0.6666667 ) - f2 + 0.5 * f3;
+		float2 w3 = f3 * 0.1666667;
+		float2 near = float2( 0.1666667, 0.1666667 ) - 0.5 * f + 0.5 * f2 - w3 + w1;
+		float2 far = float2( 1.0, 1.0 ) - near;
+		float2 tapNear = ( cell - float2( 0.5, 0.5 ) + w1 / near ) * rpScreenCorrectionFactor.z;
+		float2 tapFar = ( cell + float2( 1.5, 1.5 ) + w3 / far ) * rpScreenCorrectionFactor.z;
+		shadow = near.y * ( near.x * textureGrad( samp5, float4( tapNear.x, tapNear.y, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) )
+						+ far.x * textureGrad( samp5, float4( tapFar.x, tapNear.y, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) ) )
+				+ far.y * ( near.x * textureGrad( samp5, float4( tapNear.x, tapFar.y, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) )
+						+ far.x * textureGrad( samp5, float4( tapFar.x, tapFar.y, shadowTexcoord.w, shadowTexcoord.z ), float2( 0.0, 0.0 ), float2( 0.0, 0.0 ) ) );
 #else
 		shadow = 0.0;
 		float stepSize = 1.0 / float( shadowSampleCount );
