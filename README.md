@@ -1,5 +1,24 @@
 # Unofficial Android Ports of Classic Game Engines
 
+> ## Support has ended
+>
+> This app is no longer supported or developed: no new versions, no fixes, no answers to issues or requests.
+>
+> I tried to come back to open source, but in a place I only read, and where people use my work, I was met again with
+> rudeness, trolling and gaslighting. That is why I am leaving open source for good.
+>
+> If you would like the work to go on, fork it and continue it yourself.
+>
+> ## Поддержка закончена
+>
+> Приложение больше не поддерживается и не развивается: не будет ни новых версий, ни исправлений, ни ответов на
+> вопросы и просьбы.
+>
+> Я пробовал вернуться в open source, но на ресурсе, который я просто читаю и где люди пользуются моей работой, снова
+> встретил хамство, троллинг и газлайтинг. Поэтому я ухожу из open source окончательно.
+>
+> Если хочется продолжения, делайте форк и продолжайте сами.
+
 This repository contains a collection of unofficial Android ports for the following classic game engines and projects:
 
 - **Doom RPG & Doom II RPG** ([RE](https://github.com/Erick194/DoomRPG-RE) | [II RE](https://github.com/Erick194/DoomIIRPG-RE))
